@@ -776,11 +776,29 @@ def rebuild_dashboard() -> Path:
       font-size: 12px;
       color: var(--ink-secondary);
       line-height: 1.5;
+      margin-bottom: 8px;
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }}
+
+    .card-opening {{
+      font-size: 12.5px;
+      color: var(--ink);
+      opacity: 0.84;
+      line-height: 1.55;
+      padding-left: 9px;
+      border-left: 2px solid var(--border-strong);
       margin-bottom: 10px;
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }}
+
+    .video-card.selected .card-opening {{
+      border-left-color: var(--accent-ring);
     }}
 
     .card-foot {{
@@ -1595,6 +1613,7 @@ def rebuild_dashboard() -> Path:
             </div>
             <h3 class="card-title">${{esc(v.title)}}</h3>
             <div class="card-hook"><span class="badge badge-code" style="margin-right:6px;">${{esc(v.hCode)}}</span>${{esc(v.hookType)}}</div>
+            ${{v.zh ? `<div class="card-opening">${{esc(v.zh)}}</div>` : ''}}
             <div class="card-foot mono">
               <span>播放 ${{fmtNum(v.plays)}}</span>
               <span>时长 ${{v.dur}}s</span>
