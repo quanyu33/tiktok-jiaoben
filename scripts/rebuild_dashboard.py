@@ -1,5 +1,4 @@
 import json
-import sqlite3
 from pathlib import Path
 from db import get_conn
 
@@ -112,9 +111,12 @@ def rebuild_dashboard() -> Path:
     conn.close()
 
     videos_js = []
+    total_sales = 0
     for r in rows:
         reason = r["attribution_reason"] or ""
         is_dup = "[矩阵同配音复用" in reason
+        sales = int(r["units_sold"] or 0)
+        total_sales += sales
         codes = classify_codes(
             r["hook_type"],
             r["selling_point_presentation"],
@@ -127,8 +129,8 @@ def rebuild_dashboard() -> Path:
                 "cat": r["category_name"],
                 "dup": is_dup,
                 "archive": r["archive_name"],
-                "title": (r["title"] or r["video_id"])[:72],
-                "sales": int(r["units_sold"] or 0),
+                "title": (r["title"] or r["video_id"])[:88],
+                "sales": sales,
                 "plays": int(r["play_count"] or 0),
                 "dur": int(r["duration"] or 0),
                 "attr": r["attribution"] or "balanced",
@@ -152,123 +154,1354 @@ def rebuild_dashboard() -> Path:
         )
 
     prefs_js = [{"type": r["rule_type"], "text": r["rule_text"]} for r in prefs_rows]
-    cat_options = "\n".join(f'<option value="{c}">{c}</option>' for c in cats)
+    archive_pct = min(100, round((pending_archive / 50) * 100))
 
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TikTok 带货爆款脚本库看板 ({len(cats)}类目 · {len(videos_js)}条)</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <title>TikTok 爆款脚本研究台 · {len(cats)}类目 {len(videos_js)}条</title>
+  <meta name="description" content="美区 TikTok 爆款带货视频脚本库、多模态拆解、H/S/R/C 灵感配方与审美红线研究台。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {{
-      --background: #f8fafc;
-      --foreground: #0f172a;
-      --card: #ffffff;
-      --border: #e2e8f0;
-      --primary: #2563eb;
-      --primary-foreground: #ffffff;
-      --muted-foreground: #64748b;
-      --placeholder: #94a3b8;
-      --success: #16a34a;
-      --warning: #d97706;
-      --error: #dc2626;
+      --bg: #f6f5f1;
+      --surface: #ffffff;
+      --surface-subtle: #f1efe9;
+      --surface-hover: #f9f8f5;
+      --surface-active: #fff7f4;
+      --ink: #18181b;
+      --ink-secondary: #52525b;
+      --ink-muted: #8a8a93;
+      --border: rgba(24, 24, 27, 0.09);
+      --border-strong: rgba(24, 24, 27, 0.16);
+      --accent: #d94826;
+      --accent-hover: #bf3b1d;
+      --accent-soft: rgba(217, 72, 38, 0.08);
+      --accent-ring: rgba(217, 72, 38, 0.28);
+      --badge-bal-bg: #eef2ff;
+      --badge-bal-fg: #3730a3;
+      --badge-vis-bg: #fef3c7;
+      --badge-vis-fg: #92400e;
+      --badge-scr-bg: #dcfce7;
+      --badge-scr-fg: #166534;
+      --success: #15803d;
+      --success-soft: rgba(21, 128, 61, 0.09);
+      --danger: #b91c1c;
+      --danger-soft: rgba(185, 28, 28, 0.08);
+      --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.04);
+      --shadow-md: 0 8px 24px -6px rgba(24, 24, 27, 0.08), 0 2px 6px -2px rgba(24, 24, 27, 0.04);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --font-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     }}
-    @media (prefers-color-scheme: dark) {{
-      :root {{
-        --background: #0b1120;
-        --foreground: #f1f5f9;
-        --card: #111827;
-        --border: #1e293b;
-        --primary: #3b82f6;
-        --primary-foreground: #ffffff;
-        --muted-foreground: #94a3b8;
-        --placeholder: #64748b;
-        --success: #22c55e;
-        --warning: #f59e0b;
-        --error: #ef4444;
+
+    html[data-theme="dark"] {{
+      --bg: #111113;
+      --surface: #18181b;
+      --surface-subtle: #212126;
+      --surface-hover: #242429;
+      --surface-active: rgba(240, 100, 73, 0.11);
+      --ink: #f4f4f5;
+      --ink-secondary: #a1a1aa;
+      --ink-muted: #71717a;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent: #f06449;
+      --accent-hover: #f57a62;
+      --accent-soft: rgba(240, 100, 73, 0.14);
+      --accent-ring: rgba(240, 100, 73, 0.35);
+      --badge-bal-bg: rgba(99, 102, 241, 0.16);
+      --badge-bal-fg: #a5b4fc;
+      --badge-vis-bg: rgba(245, 158, 11, 0.16);
+      --badge-vis-fg: #fcd34d;
+      --badge-scr-bg: rgba(34, 197, 94, 0.15);
+      --badge-scr-fg: #86efac;
+      --success: #4ade80;
+      --success-soft: rgba(74, 222, 128, 0.12);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.12);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 12px 28px -8px rgba(0, 0, 0, 0.45);
+    }}
+
+    * {{
+      box-sizing: border-box;
+    }}
+
+    html, body {{
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }}
+
+    button, input, select {{
+      font-family: inherit;
+      color: inherit;
+    }}
+
+    a {{
+      color: inherit;
+      text-decoration: none;
+    }}
+
+    .mono {{
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }}
+
+    /* Top Header */
+    .topbar {{
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }}
+
+    .topbar-inner {{
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }}
+
+    .brand {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }}
+
+    .brand-mark {{
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--ink);
+      color: var(--bg);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      font-size: 13px;
+      letter-spacing: -0.04em;
+      flex-shrink: 0;
+    }}
+
+    .brand-text h1 {{
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+    }}
+
+    .brand-sub {{
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 1px;
+    }}
+
+    .nav-group {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }}
+
+    .segmented {{
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      gap: 2px;
+    }}
+
+    .tab-btn {{
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }}
+
+    .tab-btn:hover {{
+      color: var(--ink);
+    }}
+
+    .tab-btn.active {{
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: var(--shadow-sm);
+    }}
+
+    .tab-count {{
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }}
+
+    .tab-btn.active .tab-count {{
+      color: var(--accent);
+    }}
+
+    .theme-btn {{
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: all 0.16s ease;
+      flex-shrink: 0;
+    }}
+
+    .theme-btn:hover {{
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }}
+
+    /* Main Container */
+    .shell {{
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 18px 24px 48px;
+    }}
+
+    /* Compact Metrics Strip */
+    .metrics-strip {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding: 12px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+    }}
+
+    .metrics-items {{
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      flex-wrap: wrap;
+    }}
+
+    .metric {{
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }}
+
+    .metric-label {{
+      font-size: 12px;
+      color: var(--ink-muted);
+    }}
+
+    .metric-val {{
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }}
+
+    .archive-meter {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }}
+
+    .meter-track {{
+      width: 96px;
+      height: 5px;
+      border-radius: 99px;
+      background: var(--surface-subtle);
+      overflow: hidden;
+    }}
+
+    .meter-fill {{
+      height: 100%;
+      border-radius: 99px;
+      background: var(--accent);
+      width: {archive_pct}%;
+      transition: width 0.3s ease;
+    }}
+
+    /* Filter Toolbar */
+    .toolbar {{
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 16px;
+    }}
+
+    .toolbar-row {{
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }}
+
+    .search-box {{
+      position: relative;
+      flex: 1;
+      min-width: 240px;
+    }}
+
+    .search-box svg {{
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 15px;
+      height: 15px;
+      color: var(--ink-muted);
+      pointer-events: none;
+    }}
+
+    .search-input {{
+      width: 100%;
+      height: 38px;
+      padding: 0 42px 0 36px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }}
+
+    .search-input::placeholder {{
+      color: var(--ink-muted);
+    }}
+
+    .search-input:focus {{
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }}
+
+    .kbd-hint {{
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      pointer-events: none;
+    }}
+
+    .control-select {{
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      color: var(--ink);
+      cursor: pointer;
+    }}
+
+    .control-select:focus {{
+      outline: none;
+      border-color: var(--accent);
+    }}
+
+    .toggle-pill {{
+      height: 38px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s ease;
+    }}
+
+    .toggle-pill:hover {{
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }}
+
+    .toggle-pill input {{
+      accent-color: var(--accent);
+      width: 14px;
+      height: 14px;
+      margin: 0;
+    }}
+
+    /* Category Pills */
+    .cat-pills {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }}
+
+    .cat-pills::-webkit-scrollbar {{
+      display: none;
+    }}
+
+    .cat-pill {{
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      padding: 5px 12px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }}
+
+    .cat-pill:hover {{
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }}
+
+    .cat-pill.active {{
+      background: var(--ink);
+      color: var(--bg);
+      border-color: var(--ink);
+    }}
+
+    .cat-pill .pill-n {{
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.68;
+    }}
+
+    .result-meta {{
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }}
+
+    /* Master-Detail Workspace */
+    .workspace {{
+      display: grid;
+      grid-template-columns: 420px minmax(0, 1fr);
+      gap: 20px;
+      align-items: start;
+    }}
+
+    .feed-pane {{
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: calc(100vh - 210px);
+      overflow-y: auto;
+      padding-right: 4px;
+    }}
+
+    .feed-pane::-webkit-scrollbar {{
+      width: 5px;
+    }}
+
+    .feed-pane::-webkit-scrollbar-thumb {{
+      background: var(--border-strong);
+      border-radius: 99px;
+    }}
+
+    .video-card {{
+      position: relative;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      box-shadow: var(--shadow-sm);
+    }}
+
+    .video-card:hover {{
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+      transform: translateY(-1px);
+    }}
+
+    .video-card.selected {{
+      background: var(--surface-active);
+      border-color: var(--accent-ring);
+      box-shadow: 0 0 0 1px var(--accent-ring), var(--shadow-sm);
+    }}
+
+    .video-card.selected::before {{
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 12px;
+      bottom: 12px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--accent);
+    }}
+
+    .card-top {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }}
+
+    .badges {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }}
+
+    .badge {{
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.4;
+    }}
+
+    .badge-cat {{
+      background: var(--surface-subtle);
+      color: var(--ink-secondary);
+    }}
+
+    .badge-bal {{
+      background: var(--badge-bal-bg);
+      color: var(--badge-bal-fg);
+    }}
+
+    .badge-vis {{
+      background: var(--badge-vis-bg);
+      color: var(--badge-vis-fg);
+    }}
+
+    .badge-scr {{
+      background: var(--badge-scr-bg);
+      color: var(--badge-scr-fg);
+    }}
+
+    .badge-code {{
+      font-family: var(--font-mono);
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }}
+
+    .badge-dup {{
+      background: var(--surface-subtle);
+      color: var(--ink-muted);
+    }}
+
+    .sales-tag {{
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+    }}
+
+    .sales-tag span {{
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--ink-muted);
+      margin-left: 2px;
+    }}
+
+    .card-title {{
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--ink);
+      margin: 0 0 6px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }}
+
+    .card-hook {{
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.5;
+      margin-bottom: 10px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }}
+
+    .card-foot {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      color: var(--ink-muted);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }}
+
+    .card-foot .codes-mini {{
+      margin-left: auto;
+      font-family: var(--font-mono);
+      color: var(--ink-secondary);
+    }}
+
+    /* Detail Reading Pane */
+    .detail-pane {{
+      position: sticky;
+      top: 74px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      padding: 24px 28px;
+    }}
+
+    .detail-pane::-webkit-scrollbar {{
+      width: 6px;
+    }}
+
+    .detail-pane::-webkit-scrollbar-thumb {{
+      background: var(--border-strong);
+      border-radius: 99px;
+    }}
+
+    .mobile-back {{
+      display: none;
+      margin-bottom: 14px;
+    }}
+
+    .detail-header {{
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }}
+
+    .detail-title {{
+      margin: 8px 0 6px;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.35;
+    }}
+
+    .detail-meta {{
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }}
+
+    .detail-actions {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }}
+
+    .btn {{
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }}
+
+    .btn:hover {{
+      border-color: var(--border-strong);
+      background: var(--surface-subtle);
+    }}
+
+    .btn-primary {{
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }}
+
+    .btn-primary:hover {{
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }}
+
+    .btn-ghost {{
+      height: 30px;
+      padding: 0 10px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      background: var(--surface-subtle);
+      border-color: transparent;
+    }}
+
+    .btn-ghost:hover {{
+      color: var(--ink);
+      border-color: var(--border);
+    }}
+
+    /* Formula Callout */
+    .formula-callout {{
+      margin: 18px 0 22px;
+      padding: 14px 18px;
+      border-radius: var(--radius-md);
+      background: var(--accent-soft);
+      border-left: 3px solid var(--accent);
+    }}
+
+    .section-eyebrow {{
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 5px;
+    }}
+
+    .formula-text {{
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.65;
+      color: var(--ink);
+    }}
+
+    /* Script Reader */
+    .script-section {{
+      margin-bottom: 24px;
+    }}
+
+    .script-bar {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }}
+
+    .script-grid {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }}
+
+    .script-grid.single {{
+      grid-template-columns: 1fr;
+    }}
+
+    .script-box {{
+      background: var(--surface-subtle);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+    }}
+
+    .script-box-label {{
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }}
+
+    .script-body {{
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.85;
+      color: var(--ink);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }}
+
+    /* Editorial Breakdown Grid */
+    .breakdown-heading {{
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0 0 12px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }}
+
+    .breakdown-grid {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px 24px;
+    }}
+
+    .breakdown-item {{
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }}
+
+    .breakdown-item.full {{
+      grid-column: 1 / -1;
+    }}
+
+    .breakdown-item:last-child {{
+      border-bottom: none;
+      padding-bottom: 0;
+    }}
+
+    .bd-label {{
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }}
+
+    .bd-val {{
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--ink);
+    }}
+
+    .bd-val.cta-mono {{
+      font-family: var(--font-mono);
+      font-size: 13px;
+      background: var(--surface-subtle);
+      padding: 10px 12px;
+      border-radius: 8px;
+    }}
+
+    /* Tab 2: Inspiration Composer */
+    .composer-dock {{
+      position: sticky;
+      top: 72px;
+      z-index: 20;
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }}
+
+    .composer-info {{
+      flex: 1;
+      min-width: 240px;
+    }}
+
+    .composer-title {{
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }}
+
+    .chip-row {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }}
+
+    .combo-chip {{
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+
+    .combo-chip:hover {{
+      background: var(--accent);
+      color: #ffffff;
+    }}
+
+    .insp-section {{
+      margin-bottom: 24px;
+    }}
+
+    .insp-head {{
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }}
+
+    .insp-head h2 {{
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }}
+
+    .insp-head span {{
+      font-size: 12px;
+      color: var(--ink-muted);
+    }}
+
+    .insp-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 12px;
+    }}
+
+    .insp-card {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 15px 16px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: var(--shadow-sm);
+    }}
+
+    .insp-card:hover {{
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }}
+
+    .insp-card.checked {{
+      background: var(--surface-active);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent-ring);
+    }}
+
+    .insp-top {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }}
+
+    .insp-name-wrap {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+
+    .insp-check {{
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      border: 1.5px solid var(--border-strong);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      color: #fff;
+      flex-shrink: 0;
+      transition: all 0.14s ease;
+    }}
+
+    .insp-card.checked .insp-check {{
+      background: var(--accent);
+      border-color: var(--accent);
+    }}
+
+    .insp-name {{
+      font-size: 14px;
+      font-weight: 600;
+    }}
+
+    .insp-stat {{
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }}
+
+    .insp-ex {{
+      font-size: 13px;
+      color: var(--ink);
+      line-height: 1.6;
+      margin-bottom: 6px;
+    }}
+
+    .insp-tip {{
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }}
+
+    /* Tab 3: Preferences Rulebook */
+    .prefs-grid {{
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }}
+
+    .pref-col {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 24px;
+      box-shadow: var(--shadow-sm);
+    }}
+
+    .pref-header {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 14px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }}
+
+    .pref-title {{
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+
+    .dot {{
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }}
+
+    .dot-ok {{ background: var(--success); }}
+    .dot-no {{ background: var(--danger); }}
+
+    .pref-list {{
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }}
+
+    .pref-list li {{
+      display: flex;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13.5px;
+      line-height: 1.65;
+    }}
+
+    .pref-list li:last-child {{
+      border-bottom: none;
+      padding-bottom: 0;
+    }}
+
+    .pref-num {{
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      width: 24px;
+      flex-shrink: 0;
+      padding-top: 2px;
+    }}
+
+    .hidden {{
+      display: none !important;
+    }}
+
+    .empty-state {{
+      padding: 48px 20px;
+      text-align: center;
+      color: var(--ink-muted);
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+    }}
+
+    /* Toast */
+    .toast {{
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      z-index: 60;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: var(--ink);
+      color: var(--bg);
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }}
+
+    .toast.show {{
+      opacity: 1;
+      transform: translateY(0);
+    }}
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1080px) {{
+      .workspace {{
+        grid-template-columns: 1fr;
+      }}
+      .feed-pane {{
+        max-height: none;
+        padding-right: 0;
+      }}
+      .detail-pane {{
+        position: static;
+        max-height: none;
+        padding: 20px;
+      }}
+      .workspace.mobile-reading .feed-pane {{
+        display: none;
+      }}
+      .workspace:not(.mobile-reading) .detail-pane {{
+        display: none;
+      }}
+      .mobile-back {{
+        display: inline-flex;
+      }}
+      .script-grid {{
+        grid-template-columns: 1fr;
+      }}
+      .prefs-grid {{
+        grid-template-columns: 1fr;
+      }}
+    }}
+
+    @media (max-width: 640px) {{
+      .topbar-inner, .shell {{
+        padding-left: 14px;
+        padding-right: 14px;
+      }}
+      .breakdown-grid {{
+        grid-template-columns: 1fr;
+      }}
+      .metrics-items {{
+        gap: 16px;
       }}
     }}
   </style>
 </head>
-<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-0 m-0">
-  <div class="max-w-7xl mx-auto px-4 py-4 space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
-      <div>
-        <h1 class="text-lg font-semibold tracking-tight">TikTok 带货爆款脚本库看板</h1>
-        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-          覆盖 {len(cats)} 个类目 · 已拆解 <span class="font-mono font-medium text-[var(--foreground)]">{len(videos_js)}</span> 条 · 已压缩归档 <span class="font-mono font-medium text-[var(--foreground)]">{total_archived}</span> 条 · 下批压缩进度 <span class="font-mono font-medium text-[var(--foreground)]">{pending_archive}/50</span>
-        </p>
-      </div>
-      <div class="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap">
-        <button data-tab="videos" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]">爆款脚本库 ({len(videos_js)})</button>
-        <button data-tab="inspirations" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium transition bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">脚本灵感分类</button>
-        <button data-tab="prefs" class="tab-btn px-3 py-1.5 rounded-md text-xs font-medium transition bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">审美偏好库 ({len(prefs_js)})</button>
-      </div>
-    </div>
-
-    <div id="tab-videos" class="space-y-3">
-      <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg p-3 flex flex-wrap items-center gap-2.5 text-xs">
-        <input id="search-input" type="text" placeholder="搜索商品名、Hook、编号(如H2/S3)、台词..." class="flex-1 min-w-[180px] px-3 py-1.5 rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none" />
-        <select id="cat-filter" class="px-2.5 py-1.5 rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
-          <option value="all">全部类目 ({len(cats)})</option>
-          {cat_options}
-        </select>
-        <select id="attr-filter" class="px-2.5 py-1.5 rounded-md bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)]">
-          <option value="all">全部归因</option>
-          <option value="balanced">双轮驱动</option>
-          <option value="visual_driven">画面驱动</option>
-          <option value="script_driven">脚本驱动</option>
-        </select>
-        <label class="flex items-center gap-1.5 cursor-pointer select-none px-2 py-1 rounded bg-[var(--background)] border border-[var(--border)]">
-          <input id="hide-dups" type="checkbox" checked class="accent-[var(--primary)]" />
-          <span>隐藏矩阵重复配音</span>
-        </label>
-        <span id="filtered-count" class="text-[var(--muted-foreground)] font-mono ml-auto"></span>
-      </div>
-
-      <div id="video-list-view" class="space-y-2.5">
-        <div id="video-list" class="space-y-2.5"></div>
-      </div>
-
-      <div id="video-detail-view" class="hidden space-y-3">
-        <div class="flex items-center justify-between gap-2">
-          <button onclick="closeDetail()" class="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)]">← 返回爆款列表</button>
-          <span class="text-xs text-[var(--muted-foreground)]">点击右上角可复制中/英文完整脚本或跳转原视频</span>
-        </div>
-        <div id="video-detail" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4"></div>
-      </div>
-    </div>
-
-    <div id="tab-inspirations" class="hidden space-y-4">
-      <div class="bg-[var(--card)] border border-[var(--primary)] rounded-xl p-3.5 space-y-2.5 sticky top-2 z-10 shadow-sm">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div class="text-sm font-semibold">已选脚本灵感组合（勾选下方模块后一键复制发我）</div>
-            <div id="combo-preview" class="text-xs text-[var(--muted-foreground)] mt-0.5">尚未勾选，请在下方 4 个维度中自由勾选你想组合的套路</div>
-          </div>
-          <div class="flex items-center gap-2 text-xs">
-            <button onclick="clearCombo()" class="px-2.5 py-1.5 rounded-md bg-[var(--background)] border border-[var(--border)] hover:border-[var(--foreground)]">清空勾选</button>
-            <button onclick="copyComboPrompt()" class="px-3 py-1.5 rounded-md font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">一键复制组合指令</button>
-          </div>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">TK</div>
+        <div class="brand-text">
+          <h1>TikTok 爆款脚本研究台</h1>
+          <div class="brand-sub">美区带货多模态拆解 · H/S/R/C 配方库</div>
         </div>
       </div>
-      <div id="inspiration-sections" class="space-y-4"></div>
+
+      <div class="nav-group">
+        <nav class="segmented" role="tablist">
+          <button data-tab="videos" class="tab-btn active">爆款脚本库 <span class="tab-count">{len(videos_js)}</span></button>
+          <button data-tab="inspirations" class="tab-btn">灵感配方台</button>
+          <button data-tab="prefs" class="tab-btn">审美偏好库 <span class="tab-count">{len(prefs_js)}</span></button>
+        </nav>
+        <button id="theme-toggle" class="theme-btn" title="切换浅色/深色主题" aria-label="切换浅色/深色主题">◐</button>
+      </div>
     </div>
+  </header>
 
-    <div id="tab-prefs" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-  </div>
+  <main class="shell">
+    <section class="metrics-strip" aria-label="核心统计">
+      <div class="metrics-items">
+        <div class="metric">
+          <span class="metric-label">覆盖类目</span>
+          <span class="metric-val">{len(cats)}</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">已拆解脚本</span>
+          <span class="metric-val">{len(videos_js)}</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">追踪总销量</span>
+          <span class="metric-val">{total_sales:,}</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">已压缩归档</span>
+          <span class="metric-val">{total_archived}</span>
+        </div>
+      </div>
+      <div class="archive-meter">
+        <span>下批 540p 归档进度</span>
+        <div class="meter-track"><div class="meter-fill"></div></div>
+        <span class="mono" style="font-weight:600;color:var(--ink)">{pending_archive}/50</span>
+      </div>
+    </section>
 
-  <div id="toast" class="fixed bottom-4 right-4 px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity">已复制到剪贴板</div>
+    <!-- TAB 1: VIDEOS -->
+    <section id="tab-videos">
+      <div class="toolbar">
+        <div class="toolbar-row">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="search-input" class="search-input" type="text" placeholder="搜索商品名、Hook、编号 (H2/S3/R4)、中英文台词..." />
+            <span class="kbd-hint">/</span>
+          </div>
+          <select id="attr-filter" class="control-select" aria-label="归因筛选">
+            <option value="all">全部归因</option>
+            <option value="balanced">双轮驱动</option>
+            <option value="visual_driven">画面驱动</option>
+            <option value="script_driven">脚本驱动</option>
+          </select>
+          <select id="sort-filter" class="control-select" aria-label="排序方式">
+            <option value="sales_desc">按销量降序</option>
+            <option value="plays_desc">按播放降序</option>
+            <option value="dur_asc">按时长从短到长</option>
+          </select>
+          <label class="toggle-pill">
+            <input id="hide-dups" type="checkbox" checked />
+            <span>隐藏矩阵复用</span>
+          </label>
+        </div>
+
+        <div class="toolbar-row">
+          <div id="cat-pills" class="cat-pills"></div>
+          <span id="filtered-count" class="result-meta mono"></span>
+        </div>
+      </div>
+
+      <div id="workspace" class="workspace">
+        <div id="video-list" class="feed-pane"></div>
+        <article id="video-detail-pane" class="detail-pane">
+          <button onclick="closeMobileDetail()" class="btn mobile-back">← 返回脚本列表</button>
+          <div id="video-detail"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB 2: INSPIRATIONS -->
+    <section id="tab-inspirations" class="hidden">
+      <div class="composer-dock">
+        <div class="composer-info">
+          <div class="composer-title">脚本灵感配方组合</div>
+          <div id="combo-preview" class="chip-row"></div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button onclick="clearCombo()" class="btn">清空</button>
+          <button onclick="copyComboPrompt()" class="btn btn-primary">一键复制创作指令</button>
+        </div>
+      </div>
+      <div id="inspiration-sections"></div>
+    </section>
+
+    <!-- TAB 3: PREFERENCES -->
+    <section id="tab-prefs" class="hidden prefs-grid"></section>
+  </main>
+
+  <div id="toast" class="toast">已复制到剪贴板</div>
 
   <script>
     const VIDEOS = {json.dumps(videos_js, ensure_ascii=False)};
     const PREFS = {json.dumps(prefs_js, ensure_ascii=False)};
+    const CATS = {json.dumps(cats, ensure_ascii=False)};
     const byId = Object.fromEntries(VIDEOS.map(v => [v.id, v]));
     const ATTR_LABEL = {{ balanced: "双轮驱动", visual_driven: "画面驱动", script_driven: "脚本驱动" }};
+    const ATTR_CLASS = {{ balanced: "badge-bal", visual_driven: "badge-vis", script_driven: "badge-scr" }};
+
+    let activeCat = "all";
     let selectedId = VIDEOS[0]?.id || "";
     let scriptView = "both";
+
+    // Theme init
+    const savedTheme = localStorage.getItem("tk_dash_theme");
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.setAttribute("data-theme", savedTheme || (prefersDark ? "dark" : "light"));
+    document.getElementById("theme-toggle").addEventListener("click", () => {{
+      const cur = document.documentElement.getAttribute("data-theme");
+      const next = cur === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      localStorage.setItem("tk_dash_theme", next);
+    }});
+
+    // Keyboard '/' to focus search
+    document.addEventListener("keydown", (e) => {{
+      if (e.key === "/" && document.activeElement.tagName !== "INPUT") {{
+        e.preventDefault();
+        document.getElementById("search-input").focus();
+      }}
+    }});
+
+    function esc(s) {{
+      return String(s || "").replace(/[&<>"']/g, c => ({{ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }}[c]));
+    }}
 
     function fmtNum(n) {{
       if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
@@ -276,22 +1509,49 @@ def rebuild_dashboard() -> Path:
       return String(n);
     }}
 
-    function copyText(text) {{
-      navigator.clipboard.writeText(text).then(() => {{
-        const t = document.getElementById("toast");
-        t.style.opacity = "1";
-        setTimeout(() => (t.style.opacity = "0"), 1600);
-      }});
+    function showToast(msg) {{
+      const t = document.getElementById("toast");
+      t.textContent = msg || "已复制到剪贴板";
+      t.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
     }}
+
+    function copyText(text, msg) {{
+      navigator.clipboard.writeText(text).then(() => showToast(msg || "已复制到剪贴板"));
+    }}
+
+    function renderCatPills() {{
+      const hideDups = document.getElementById("hide-dups").checked;
+      const base = hideDups ? VIDEOS.filter(v => !v.dup) : VIDEOS;
+      const counts = {{}};
+      base.forEach(v => {{ counts[v.cat] = (counts[v.cat] || 0) + 1; }});
+
+      const pills = [
+        `<button class="cat-pill ${{activeCat === 'all' ? 'active' : ''}}" onclick="setCat('all')">全部 <span class="pill-n">${{base.length}}</span></button>`
+      ];
+      CATS.forEach(c => {{
+        const n = counts[c] || 0;
+        pills.push(`<button class="cat-pill ${{activeCat === c ? 'active' : ''}}" onclick="setCat('${{esc(c)}}')">${{esc(c)}} <span class="pill-n">${{n}}</span></button>`);
+      }});
+      document.getElementById("cat-pills").innerHTML = pills.join("");
+    }}
+
+    window.setCat = (c) => {{
+      activeCat = c;
+      renderCatPills();
+      renderVideoList();
+    }};
 
     function getFilteredVideos() {{
       const q = document.getElementById("search-input").value.trim().toLowerCase();
-      const cat = document.getElementById("cat-filter").value;
       const attr = document.getElementById("attr-filter").value;
+      const sort = document.getElementById("sort-filter").value;
       const hideDups = document.getElementById("hide-dups").checked;
-      return VIDEOS.filter(v => {{
+
+      const list = VIDEOS.filter(v => {{
         if (hideDups && v.dup) return false;
-        if (cat !== "all" && v.cat !== cat) return false;
+        if (activeCat !== "all" && v.cat !== activeCat) return false;
         if (attr !== "all" && v.attr !== attr) return false;
         if (q) {{
           const hay = `${{v.title}} ${{v.hookType}} ${{v.hCode}} ${{v.sCode}} ${{v.rCode}} ${{v.cCode}} ${{v.zh}} ${{v.en}} ${{v.formula}} ${{v.cat}} ${{v.archive}}`.toLowerCase();
@@ -299,134 +1559,177 @@ def rebuild_dashboard() -> Path:
         }}
         return true;
       }});
+
+      if (sort === "plays_desc") list.sort((a, b) => b.plays - a.plays);
+      else if (sort === "dur_asc") list.sort((a, b) => (a.dur || 999) - (b.dur || 999));
+      else list.sort((a, b) => b.sales - a.sales);
+      return list;
     }}
 
     function renderVideoList() {{
       const list = getFilteredVideos();
-      document.getElementById("filtered-count").textContent = `显示 ${{list.length}} / ${{VIDEOS.length}} 条`;
+      document.getElementById("filtered-count").textContent = `${{list.length}} / ${{VIDEOS.length}} 条`;
       const container = document.getElementById("video-list");
+
       if (!list.length) {{
-        container.innerHTML = `<div class="p-6 text-center text-xs text-[var(--muted-foreground)] bg-[var(--card)] border border-[var(--border)] rounded-lg">没有匹配条件的爆款脚本</div>`;
+        container.innerHTML = `<div class="empty-state">没有匹配条件的爆款脚本，试试切换类目或清空关键词</div>`;
+        document.getElementById("video-detail").innerHTML = `<div class="empty-state" style="border:none;">左侧暂无可预览脚本</div>`;
         return;
       }}
+
+      if (!list.some(v => v.id === selectedId)) {{
+        selectedId = list[0].id;
+      }}
+
       container.innerHTML = list.map(v => {{
-        const badgeCls = v.attr === "visual_driven"
-          ? "text-[var(--warning)] border-[var(--warning)]"
-          : v.attr === "script_driven"
-            ? "text-[var(--success)] border-[var(--success)]"
-            : "text-[var(--primary)] border-[var(--primary)]";
+        const isSel = v.id === selectedId;
         return `
-          <div onclick="openDetail('${{v.id}}')" class="cursor-pointer rounded-lg p-3.5 border transition bg-[var(--card)] border-[var(--border)] hover:border-[var(--primary)]">
-            <div class="flex items-center justify-between gap-2 mb-1.5">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-xs px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">${{v.cat}}</span>
-                <span class="text-xs px-1.5 py-0.5 rounded border ${{badgeCls}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
-                ${{v.dup ? '<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--background)] text-[var(--muted-foreground)]">矩阵复用</span>' : ''}}
+          <div onclick="selectVideo('${{v.id}}')" class="video-card ${{isSel ? 'selected' : ''}}">
+            <div class="card-top">
+              <div class="badges">
+                <span class="badge badge-cat">${{esc(v.cat)}}</span>
+                <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
+                ${{v.dup ? '<span class="badge badge-dup">矩阵复用</span>' : ''}}
               </div>
-              <span class="text-xs font-mono font-semibold text-[var(--foreground)]">${{v.sales.toLocaleString()}} 单</span>
+              <div class="sales-tag">${{v.sales.toLocaleString()}}<span>单</span></div>
             </div>
-            <div class="text-sm font-semibold leading-snug">${{v.title}}</div>
-            <div class="text-xs text-[var(--muted-foreground)] mt-1">
-              <span class="font-semibold text-[var(--foreground)]">Hook(<span class="font-mono text-[var(--primary)]">${{v.hCode}}</span>)</span>：${{v.hookType}}
-            </div>
-            <div class="text-xs text-[var(--foreground)] opacity-80 mt-2 p-2 rounded bg-[var(--background)] border border-[var(--border)] line-clamp-2 leading-relaxed">${{v.zh}}</div>
-            <div class="flex items-center gap-3 mt-2 text-xs text-[var(--muted-foreground)] font-mono">
+            <h3 class="card-title">${{esc(v.title)}}</h3>
+            <div class="card-hook"><span class="badge badge-code" style="margin-right:6px;">${{esc(v.hCode)}}</span>${{esc(v.hookType)}}</div>
+            <div class="card-foot mono">
               <span>播放 ${{fmtNum(v.plays)}}</span>
               <span>时长 ${{v.dur}}s</span>
-              <span class="ml-auto text-[var(--primary)] font-sans font-medium">查看完整中英脚本与拆解 →</span>
+              <span class="codes-mini">${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
             </div>
           </div>
         `;
       }}).join("");
+
+      renderVideoDetail();
     }}
 
     function renderVideoDetail() {{
       const v = byId[selectedId];
       if (!v) return;
+      const isSingle = scriptView !== "both";
       document.getElementById("video-detail").innerHTML = `
-        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--border)]">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 flex-wrap mb-1">
-              <span class="text-xs px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)]">${{v.cat}}</span>
-              <span class="text-xs px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-medium">${{ATTR_LABEL[v.attr] || v.attr}}</span>
-              <span class="text-xs text-[var(--muted-foreground)] font-mono">${{v.dur}}s · 销量 ${{v.sales.toLocaleString()}} · 播放 ${{fmtNum(v.plays)}}</span>
+        <div class="detail-header">
+          <div style="min-width:0;flex:1;">
+            <div class="badges">
+              <span class="badge badge-cat">${{esc(v.cat)}}</span>
+              <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
+              <span class="badge badge-code">${{esc(v.hCode)}} · ${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
             </div>
-            <h2 class="text-base font-semibold leading-snug">${{v.title}}</h2>
-            <div class="text-xs text-[var(--muted-foreground)] font-mono mt-0.5">归档编号：${{v.archive}}</div>
+            <h2 class="detail-title">${{esc(v.title)}}</h2>
+            <div class="detail-meta mono">
+              <span>销量 <strong style="color:var(--ink)">${{v.sales.toLocaleString()}}</strong></span>
+              <span>播放 <strong style="color:var(--ink)">${{fmtNum(v.plays)}}</strong></span>
+              <span>时长 <strong style="color:var(--ink)">${{v.dur}}s</strong></span>
+              <span>归档 ${{esc(v.archive)}}</span>
+            </div>
           </div>
-          <div class="flex items-center gap-2">
-            <a href="${{v.url}}" target="_blank" class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">看 TikTok 原视频</a>
-            <a href="${{v.fm}}" target="_blank" class="px-2.5 py-1.5 rounded-md text-xs font-medium bg-[var(--background)] border border-[var(--border)] hover:border-[var(--foreground)]">FastMoss</a>
+          <div class="detail-actions">
+            ${{v.url ? `<a href="${{esc(v.url)}}" target="_blank" rel="noopener" class="btn btn-primary">TikTok 原视频 ↗</a>` : ''}}
+            ${{v.fm ? `<a href="${{esc(v.fm)}}" target="_blank" rel="noopener" class="btn">FastMoss ↗</a>` : ''}}
           </div>
         </div>
 
-        <div class="rounded-lg p-3 bg-[var(--background)] border border-[var(--border)]">
-          <div class="text-xs font-semibold text-[var(--muted-foreground)] mb-1">可跨品类复用公式</div>
-          <div class="text-sm font-medium leading-relaxed">${{v.formula}}</div>
+        <div class="formula-callout">
+          <div class="section-eyebrow">可跨品类复用公式</div>
+          <div class="formula-text">${{esc(v.formula)}}</div>
         </div>
 
-        <div class="space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-1 text-xs">
-              <button onclick="setScriptView('both')" class="px-2.5 py-1 rounded ${{scriptView==='both'?'bg-[var(--primary)] text-[var(--primary-foreground)]':'bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]'}}">中英对照</button>
-              <button onclick="setScriptView('zh')" class="px-2.5 py-1 rounded ${{scriptView==='zh'?'bg-[var(--primary)] text-[var(--primary-foreground)]':'bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]'}}">仅中文</button>
-              <button onclick="setScriptView('en')" class="px-2.5 py-1 rounded ${{scriptView==='en'?'bg-[var(--primary)] text-[var(--primary-foreground)]':'bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]'}}">仅英文</button>
+        <div class="script-section">
+          <div class="script-bar">
+            <div class="segmented">
+              <button onclick="setScriptView('both')" class="tab-btn ${{scriptView==='both'?'active':''}}">中英对照</button>
+              <button onclick="setScriptView('zh')" class="tab-btn ${{scriptView==='zh'?'active':''}}">仅中文</button>
+              <button onclick="setScriptView('en')" class="tab-btn ${{scriptView==='en'?'active':''}}">仅英文</button>
             </div>
-            <div class="flex items-center gap-1.5 text-xs">
-              <button onclick="copyText(byId['${{v.id}}'].zh)" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)]">一键复制中文</button>
-              <button onclick="copyText(byId['${{v.id}}'].en)" class="px-2.5 py-1 rounded bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)]">一键复制英文</button>
+            <div style="display:flex;gap:6px;">
+              <button onclick="copyText(byId['${{v.id}}'].zh, '已复制中文脚本')" class="btn btn-ghost">复制中文</button>
+              <button onclick="copyText(byId['${{v.id}}'].en, '已复制英文脚本')" class="btn btn-ghost">复制英文</button>
             </div>
           </div>
 
-          <div class="space-y-2.5">
-            ${{scriptView !== 'en' ? `<div class="p-3.5 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)] mb-1.5 font-medium">中文完整直译对照</div><p class="text-sm leading-7 whitespace-pre-wrap">${{v.zh}}</p></div>` : ''}}
-            ${{scriptView !== 'zh' ? `<div class="p-3.5 rounded-lg bg-[var(--background)] border border-[var(--border)]"><div class="text-xs text-[var(--muted-foreground)] mb-1.5 font-medium">英文/原语种完整脚本</div><p class="text-sm leading-7 whitespace-pre-wrap">${{v.en}}</p></div>` : ''}}
+          <div class="script-grid ${{isSingle ? 'single' : ''}}">
+            ${{scriptView !== 'en' ? `
+              <div class="script-box">
+                <div class="script-box-label"><span>中文完整直译</span><span class="mono">ZH</span></div>
+                <p class="script-body">${{esc(v.zh)}}</p>
+              </div>
+            ` : ''}}
+            ${{scriptView !== 'zh' ? `
+              <div class="script-box">
+                <div class="script-box-label"><span>原语种完整口播</span><span class="mono">EN</span></div>
+                <p class="script-body">${{esc(v.en)}}</p>
+              </div>
+            ` : ''}}
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] sm:col-span-2">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">爆款归因说明（画面 vs 脚本）</div>
-            <div class="text-sm leading-relaxed">${{v.reason}}</div>
+        <h3 class="breakdown-heading">多模态拆解详情</h3>
+        <div class="breakdown-grid">
+          <div class="breakdown-item full">
+            <div class="bd-label">爆款归因（画面 vs 脚本）</div>
+            <div class="bd-val">${{esc(v.reason)}}</div>
           </div>
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">前 3 秒 Hook 类型 <span class="font-mono text-[var(--primary)]">(${{v.hCode}})</span></div>
-            <div class="leading-relaxed">${{v.hookType}}</div>
+          <div class="breakdown-item">
+            <div class="bd-label">前 3 秒 Hook <span class="badge badge-code">${{esc(v.hCode)}}</span></div>
+            <div class="bd-val">${{esc(v.hookType)}}</div>
           </div>
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">核心痛点</div>
-            <div class="leading-relaxed">${{v.pain}}</div>
+          <div class="breakdown-item">
+            <div class="bd-label">核心痛点</div>
+            <div class="bd-val">${{esc(v.pain)}}</div>
           </div>
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">卖点呈现方式 <span class="font-mono text-[var(--primary)]">(${{v.sCode}})</span></div>
-            <div class="leading-relaxed">${{v.selling}}</div>
+          <div class="breakdown-item">
+            <div class="bd-label">卖点呈现方式 <span class="badge badge-code">${{esc(v.sCode)}}</span></div>
+            <div class="bd-val">${{esc(v.selling)}}</div>
           </div>
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)]">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">情绪节奏 <span class="font-mono text-[var(--primary)]">(${{v.rCode}})</span></div>
-            <div class="leading-relaxed">${{v.rhythm}}</div>
+          <div class="breakdown-item">
+            <div class="bd-label">情绪节奏 <span class="badge badge-code">${{esc(v.rCode)}}</span></div>
+            <div class="bd-val">${{esc(v.rhythm)}}</div>
           </div>
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] sm:col-span-2">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">画面核心总结</div>
-            <div class="leading-relaxed">${{v.visual}}</div>
+          <div class="breakdown-item full">
+            <div class="bd-label">画面核心总结</div>
+            <div class="bd-val">${{esc(v.visual)}}</div>
           </div>
-          <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--border)] sm:col-span-2">
-            <div class="font-semibold text-[var(--muted-foreground)] mb-1">CTA 引导话术 <span class="font-mono text-[var(--primary)]">(${{v.cCode}})</span></div>
-            <div class="leading-relaxed font-mono">${{v.cta}}</div>
+          <div class="breakdown-item full">
+            <div class="bd-label">CTA 引导话术 <span class="badge badge-code">${{esc(v.cCode)}}</span></div>
+            <div class="bd-val cta-mono">${{esc(v.cta)}}</div>
           </div>
         </div>
       `;
     }}
 
+    window.selectVideo = (id) => {{
+      selectedId = id;
+      renderVideoList();
+      if (window.innerWidth <= 1080) {{
+        document.getElementById("workspace").classList.add("mobile-reading");
+        window.scrollTo({{ top: 0, behavior: "smooth" }});
+      }}
+    }};
+
+    window.closeMobileDetail = () => {{
+      document.getElementById("workspace").classList.remove("mobile-reading");
+    }};
+
+    window.setScriptView = (mode) => {{
+      scriptView = mode;
+      renderVideoDetail();
+    }};
+
+    // Tab 2: Inspirations
     const INSPIRATIONS = [
       {{
-        key: "hook", title: "一、前 3 秒 Hook 类型", desc: "按入库爆款归类，勾选后一键发我调用",
+        key: "hook", title: "一、前 3 秒 Hook 类型", desc: "按入库爆款归类，点击勾选组合",
         items: [
           {{ code: "H1", name: "泛人群送礼痛点提问", example: "“你身边有没有那种特别难挑礼物的男生或亲友？”", tip: "只限性别不限垂类，拿最大送礼流量池" }},
           {{ code: "H2", name: "低价生活锚点 + 外观错觉反转", example: "“花一个汉堡的钱搞定礼物。这看起来像充电线/魔方，其实是……”", tip: "日常小额锚定低价+外观反差抓好奇心" }},
           {{ code: "H3", name: "猎奇视觉钩子 + 行业秘密话术", example: "“修车师傅/工程师永远不会告诉你的小窍门，看完你就懂了。”", tip: "配强反常识前3秒画面，极高停留率" }},
           {{ code: "H4", name: "扎气球 / 阶梯降价同理心逼单", example: "“之前30刀你没买我理解，降到20刀没买我也理解，但现在清仓价！”", tip: "先替用户找理由消除防备，再制造价格落差" }},
           {{ code: "H5", name: "权威建议 + 高频职业痛点直切", example: "“不管你有多少钱都建议每位司机备一个，跑送货简直是救星。”", tip: "借高频职业人群建立一秒信任" }},
-          {{ code: "H6", name: "2人真实生活冲突情景剧", example: "“帮我拿一下扳手！— 干嘛不放这儿？— 放这儿会滑掉下来啊！”", tip: "0广告感，26秒日常拌嘴引入痛点" }},
+          {{ code: "H6", name: "2人真实生活冲突情景剧", example: "“帮我拿一下扳手！干嘛不放这儿？放这儿会滑掉下来啊！”", tip: "0广告感，26秒日常拌嘴引入痛点" }},
           {{ code: "H7", name: "情绪化商家 3 步清仓逼单", example: "“我都降价了你还没买，给了包邮你还嫌贵，那现在5折包邮呢！”", tip: "委屈反问式强互动，配合满排现货拉捡漏欲" }},
           {{ code: "H8", name: "反推销高价假设反转", example: "“如果这东西卖20美元我肯定划走，但现在……”", tip: "站到用户一边破防备，再反转推产品" }},
           {{ code: "H9", name: "直切生活痛点 / 强对比演示开场", example: "直接拍痛点翻车现场或一秒前后对比效果", tip: "适合家居/厨房/家电/清洁等强视觉效果品" }}
@@ -440,7 +1743,7 @@ def rebuild_dashboard() -> Path:
           {{ code: "S3", name: "1980 → 2000 → 2026 三代演进对比", example: "老款痛点 → 过渡款痛点 → 新款一次解决双痛点", tip: "自带时代升级降维打击感" }},
           {{ code: "S4", name: "暴击 3 类旧品踩雷痛点对比", example: "旧款1坏叶片、旧款2挡视线、旧款3留恶心残胶", tip: "痛打劣质旧方案，顺理成章换代" }},
           {{ code: "S5", name: "先抛痛点解放结果 + “因为…”带出结构", example: "“充气针也不会弄丢，因为它在机身里自带了气针收纳仓。”", tip: "泉亲测最顺滑的素人口语顺序" }},
-          {{ code: "S6", name: "家人吐槽太贵 → 自然反转套装大促", example: "“肯定贵死了吧！— 单买贵，但我抢了多件套大促！”", tip: "幽默化解价格敏感，拉高客单价" }}
+          {{ code: "S6", name: "家人吐槽太贵 → 自然反转套装大促", example: "“肯定贵死了吧！单买贵，但我抢了多件套大促！”", tip: "幽默化解价格敏感，拉高客单价" }}
         ]
       }},
       {{
@@ -467,11 +1770,19 @@ def rebuild_dashboard() -> Path:
     ];
 
     const selectedCodes = new Set();
-    function toggleInspiration(code) {{
-      if (selectedCodes.has(code)) selectedCodes.delete(code); else selectedCodes.add(code);
+    const itemByCode = Object.fromEntries(INSPIRATIONS.flatMap(s => s.items.map(i => [i.code, i])));
+
+    window.toggleInspiration = (code) => {{
+      if (selectedCodes.has(code)) selectedCodes.delete(code);
+      else selectedCodes.add(code);
       renderInspirations();
-    }}
-    function clearCombo() {{ selectedCodes.clear(); renderInspirations(); }}
+    }};
+
+    window.clearCombo = () => {{
+      selectedCodes.clear();
+      renderInspirations();
+    }};
+
     function getComboSummaryText() {{
       const parts = [];
       INSPIRATIONS.forEach(sec => {{
@@ -480,11 +1791,15 @@ def rebuild_dashboard() -> Path:
       }});
       return parts.join("；");
     }}
-    function copyComboPrompt() {{
+
+    window.copyComboPrompt = () => {{
       const summary = getComboSummaryText();
-      if (!summary) {{ copyText("请先勾选至少 1 个灵感模块"); return; }}
-      copyText(`请按以下脚本灵感组合为我写美区带货脚本（严格遵守 dabao-quan-standards，中英直译对照+一键复制块，零破折号）：\\n${{summary}}\\n产品信息：【在这里贴你的产品信息】`);
-    }}
+      if (!summary) {{ showToast("请先勾选至少 1 个灵感模块"); return; }}
+      copyText(
+        `请按以下脚本灵感组合为我写美区带货脚本（严格遵守 dabao-quan-standards，中英直译对照+一键复制块，零破折号）：\\n${{summary}}\\n产品信息：【在这里贴你的产品信息】`,
+        "已复制组合创作指令"
+      );
+    }};
 
     function countByCode(field, code) {{
       let cnt = 0, sales = 0;
@@ -495,34 +1810,39 @@ def rebuild_dashboard() -> Path:
     }}
 
     function renderInspirations() {{
-      const summary = getComboSummaryText();
       const previewEl = document.getElementById("combo-preview");
-      previewEl.textContent = summary || "尚未勾选，请在下方 4 个维度中自由勾选你想组合的套路";
-      previewEl.className = summary ? "text-xs text-[var(--foreground)] font-medium mt-1 leading-relaxed" : "text-xs text-[var(--muted-foreground)] mt-0.5";
+      if (selectedCodes.size === 0) {{
+        previewEl.innerHTML = `<span style="font-size:12px;color:var(--ink-muted);">点击下方卡片勾选 H / S / R / C 模块，即可一键生成带货脚本指令</span>`;
+      }} else {{
+        previewEl.innerHTML = [...selectedCodes].map(code => {{
+          const it = itemByCode[code];
+          return `<span class="combo-chip" onclick="toggleInspiration('${{code}}')">${{code}} · ${{esc(it?.name || '')}} ×</span>`;
+        }}).join("");
+      }}
 
       const fieldMap = {{ hook: "hCode", selling: "sCode", rhythm: "rCode", cta: "cCode" }};
       document.getElementById("inspiration-sections").innerHTML = INSPIRATIONS.map(sec => `
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-          <div class="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-[var(--border)]">
-            <h3 class="text-sm font-semibold">${{sec.title}}</h3>
-            <span class="text-xs text-[var(--muted-foreground)]">${{sec.desc}}</span>
+        <div class="insp-section">
+          <div class="insp-head">
+            <h2>${{sec.title}}</h2>
+            <span>${{sec.desc}}</span>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          <div class="insp-grid">
             ${{sec.items.map(it => {{
               const checked = selectedCodes.has(it.code);
               const stat = countByCode(fieldMap[sec.key], it.code);
               return `
-                <div onclick="toggleInspiration('${{it.code}}')" class="cursor-pointer block p-3 rounded-lg border transition ${{checked ? 'bg-[var(--background)] border-[var(--primary)] ring-1 ring-[var(--primary)]' : 'bg-[var(--background)] border-[var(--border)] hover:border-[var(--muted-foreground)]'}}">
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                      <input type="checkbox" ${{checked ? 'checked' : ''}} class="accent-[var(--primary)] mt-0.5 pointer-events-none" />
-                      <span class="text-xs font-mono font-semibold px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">${{it.code}}</span>
-                      <span class="text-sm font-semibold leading-snug">${{it.name}}</span>
+                <div onclick="toggleInspiration('${{it.code}}')" class="insp-card ${{checked ? 'checked' : ''}}">
+                  <div class="insp-top">
+                    <div class="insp-name-wrap">
+                      <span class="insp-check">${{checked ? '✓' : ''}}</span>
+                      <span class="badge badge-code">${{it.code}}</span>
+                      <span class="insp-name">${{esc(it.name)}}</span>
                     </div>
-                    <span class="text-xs font-mono text-[var(--muted-foreground)] whitespace-nowrap">${{stat}}</span>
+                    <span class="insp-stat">${{stat}}</span>
                   </div>
-                  <div class="text-xs text-[var(--foreground)] opacity-85 mt-2 leading-relaxed">${{it.example}}</div>
-                  <div class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed">适用：${{it.tip}}</div>
+                  <div class="insp-ex">${{esc(it.example)}}</div>
+                  <div class="insp-tip">适用：${{esc(it.tip)}}</div>
                 </div>
               `;
             }}).join("")}}
@@ -535,53 +1855,47 @@ def rebuild_dashboard() -> Path:
       const prefers = PREFS.filter(p => p.type === "prefer");
       const avoids = PREFS.filter(p => p.type === "avoid");
       document.getElementById("tab-prefs").innerHTML = `
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
-          <h3 class="text-sm font-semibold text-[var(--success)]">正向偏好规则（${{prefers.length}} 条）</h3>
-          <ul class="space-y-2 text-sm leading-relaxed">
-            ${{prefers.map((p, idx) => `<li class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]"><span class="font-mono text-xs text-[var(--muted-foreground)] mr-2">${{idx+1}}.</span>${{p.text}}</li>`).join("")}}
+        <div class="pref-col">
+          <div class="pref-header">
+            <h2 class="pref-title"><span class="dot dot-ok"></span>正向偏好（坚持做）</h2>
+            <span class="mono" style="font-size:12px;color:var(--ink-muted)">${{prefers.length}} 条</span>
+          </div>
+          <ul class="pref-list">
+            ${{prefers.map((p, idx) => `<li><span class="pref-num">${{String(idx+1).padStart(2,'0')}}</span><span>${{esc(p.text)}}</span></li>`).join("")}}
           </ul>
         </div>
-        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2.5">
-          <h3 class="text-sm font-semibold text-[var(--error)]">避坑红线规则（${{avoids.length}} 条）</h3>
-          <ul class="space-y-2 text-sm leading-relaxed">
-            ${{avoids.map((p, idx) => `<li class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)]"><span class="font-mono text-xs text-[var(--muted-foreground)] mr-2">${{idx+1}}.</span>${{p.text}}</li>`).join("")}}
+        <div class="pref-col">
+          <div class="pref-header">
+            <h2 class="pref-title"><span class="dot dot-no"></span>避坑红线（绝不做）</h2>
+            <span class="mono" style="font-size:12px;color:var(--ink-muted)">${{avoids.length}} 条</span>
+          </div>
+          <ul class="pref-list">
+            ${{avoids.map((p, idx) => `<li><span class="pref-num">${{String(idx+1).padStart(2,'0')}}</span><span>${{esc(p.text)}}</span></li>`).join("")}}
           </ul>
         </div>
       `;
     }}
 
-    window.openDetail = (id) => {{
-      selectedId = id; renderVideoDetail();
-      document.getElementById("video-list-view").classList.add("hidden");
-      document.getElementById("video-detail-view").classList.remove("hidden");
-      window.scrollTo({{ top: 0, behavior: "smooth" }});
-    }};
-    window.closeDetail = () => {{
-      document.getElementById("video-detail-view").classList.add("hidden");
-      document.getElementById("video-list-view").classList.remove("hidden");
-    }};
-    window.setScriptView = (mode) => {{ scriptView = mode; renderVideoDetail(); }};
-
-    document.querySelectorAll(".tab-btn").forEach(btn => {{
+    // Tab switching
+    document.querySelectorAll(".topbar .tab-btn").forEach(btn => {{
       btn.addEventListener("click", () => {{
         const target = btn.dataset.tab;
-        document.querySelectorAll(".tab-btn").forEach(b => {{
-          const active = b.dataset.tab === target;
-          b.className = active
-            ? "tab-btn px-3 py-1.5 rounded-md text-xs font-medium transition bg-[var(--primary)] text-[var(--primary-foreground)]"
-            : "tab-btn px-3 py-1.5 rounded-md text-xs font-medium transition bg-[var(--card)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]";
-        }});
+        document.querySelectorAll(".topbar .tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === target));
         ["videos", "inspirations", "prefs"].forEach(t => {{
           document.getElementById("tab-" + t).classList.toggle("hidden", t !== target);
         }});
       }});
     }});
 
-    ["search-input", "cat-filter", "attr-filter", "hide-dups"].forEach(id => {{
-      document.getElementById(id).addEventListener("input", renderVideoList);
-      document.getElementById(id).addEventListener("change", renderVideoList);
+    document.getElementById("search-input").addEventListener("input", renderVideoList);
+    document.getElementById("attr-filter").addEventListener("change", renderVideoList);
+    document.getElementById("sort-filter").addEventListener("change", renderVideoList);
+    document.getElementById("hide-dups").addEventListener("change", () => {{
+      renderCatPills();
+      renderVideoList();
     }});
 
+    renderCatPills();
     renderVideoList();
     renderInspirations();
     renderPrefs();
