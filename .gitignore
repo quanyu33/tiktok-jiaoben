@@ -1,0 +1,10 @@
+# Ignore large video/audio media caches & temporary files
+data/videos/
+data/videos_archived/
+data/audio/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+*.key
+*.token
