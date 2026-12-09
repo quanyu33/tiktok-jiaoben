@@ -821,7 +821,7 @@ def rebuild_dashboard() -> Path:
       border-radius: 99px;
     }}
 
-    .mobile-back {{
+    .btn.mobile-back {{
       display: none;
       margin-bottom: 14px;
     }}
@@ -1332,7 +1332,7 @@ def rebuild_dashboard() -> Path:
       .workspace:not(.mobile-reading) .detail-pane {{
         display: none;
       }}
-      .mobile-back {{
+      .btn.mobile-back {{
         display: inline-flex;
       }}
       .script-grid {{
