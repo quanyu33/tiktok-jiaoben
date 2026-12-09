@@ -83,7 +83,7 @@ def rebuild_dashboard() -> Path:
     rows = conn.execute(
         """
         SELECT v.video_id, v.category_name, COALESCE(p.title, '') AS title,
-               v.units_sold, v.play_count, v.duration, v.tiktok_url, v.fastmoss_url,
+               v.units_sold, v.play_count, v.duration, v.tiktok_url,
                COALESCE(v.archive_name, '待满50条归档') AS archive_name,
                v.is_compressed, v.raw_transcript, v.raw_transcript_zh,
                a.attribution, a.attribution_reason, a.hook_type, a.core_pain_point,
@@ -135,7 +135,6 @@ def rebuild_dashboard() -> Path:
                 "dur": int(r["duration"] or 0),
                 "attr": r["attribution"] or "balanced",
                 "url": r["tiktok_url"] or "",
-                "fm": r["fastmoss_url"] or "",
                 "hookType": r["hook_type"] or "",
                 "reason": reason,
                 "pain": r["core_pain_point"] or "",
@@ -1651,7 +1650,6 @@ def rebuild_dashboard() -> Path:
           </div>
           <div class="detail-actions">
             ${{v.url ? `<a href="${{esc(v.url)}}" target="_blank" rel="noopener" class="btn btn-primary">TikTok 原视频 ↗</a>` : ''}}
-            ${{v.fm ? `<a href="${{esc(v.fm)}}" target="_blank" rel="noopener" class="btn">FastMoss ↗</a>` : ''}}
           </div>
         </div>
 
