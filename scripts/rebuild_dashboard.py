@@ -636,10 +636,12 @@ def rebuild_dashboard() -> Path:
     }}
 
     .feed-pane {{
+      position: sticky;
+      top: 74px;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: calc(100vh - 210px);
+      height: calc(100vh - 96px);
       overflow-y: auto;
       padding-right: 4px;
     }}
@@ -825,7 +827,7 @@ def rebuild_dashboard() -> Path:
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
       box-shadow: var(--shadow-md);
-      max-height: calc(100vh - 96px);
+      height: calc(100vh - 96px);
       overflow-y: auto;
       padding: 24px 28px;
     }}
@@ -1336,12 +1338,13 @@ def rebuild_dashboard() -> Path:
         grid-template-columns: 1fr;
       }}
       .feed-pane {{
-        max-height: none;
+        position: static;
+        height: auto;
         padding-right: 0;
       }}
       .detail-pane {{
         position: static;
-        max-height: none;
+        height: auto;
         padding: 20px;
       }}
       .workspace.mobile-reading .feed-pane {{
