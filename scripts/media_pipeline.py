@@ -42,7 +42,7 @@ def process_pending_videos(limit: int = 20, whisper_model: str = "base") -> dict
 
     conn = get_conn()
     rows = conn.execute(
-        "SELECT video_id, tiktok_url, category_name FROM videos WHERE status = 'pending' LIMIT ?",
+        "SELECT video_id, tiktok_url, category_name FROM videos WHERE status = 'pending' ORDER BY units_sold DESC LIMIT ?",
         (limit,),
     ).fetchall()
 

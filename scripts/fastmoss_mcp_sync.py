@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from db import get_conn
 
@@ -25,6 +26,9 @@ CATEGORY_ID_MAP = {
     "家具": 20,
 }
 
+_LAST_CALL_TS = 0.0
+MIN_CALL_INTERVAL = 1.7  # Keep comfortably under FastMoss 40 req/min rate limit
+
 
 def update_category_ids():
     conn = get_conn()
@@ -37,7 +41,8 @@ def update_category_ids():
     conn.close()
 
 
-def call_fastmoss(tool_name: str, args: dict) -> dict | list:
+def call_fastmoss(tool_name: str, args: dict, max_retries: int = 3) -> dict | list:
+    global _LAST_CALL_TS
     cmd = [
         "fastmoss",
         "call",
@@ -48,10 +53,21 @@ def call_fastmoss(tool_name: str, args: dict) -> dict | list:
         "--output",
         "data",
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
-    if res.returncode != 0:
-        raise RuntimeError(f"fastmoss {tool_name} failed: {res.stderr.strip() or res.stdout.strip()}")
-    return json.loads(res.stdout)
+    for attempt in range(1, max_retries + 1):
+        elapsed = time.monotonic() - _LAST_CALL_TS
+        if _LAST_CALL_TS > 0 and elapsed < MIN_CALL_INTERVAL:
+            time.sleep(MIN_CALL_INTERVAL - elapsed)
+        _LAST_CALL_TS = time.monotonic()
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        if res.returncode == 0:
+            return json.loads(res.stdout)
+        err_text = (res.stderr.strip() or res.stdout.strip())
+        if "rate limit" in err_text.lower() and attempt < max_retries:
+            print(f"[fastmoss] Rate limit hit on {tool_name}, sleeping 62s (retry {attempt}/{max_retries})...", file=sys.stderr, flush=True)
+            time.sleep(62)
+            continue
+        raise RuntimeError(f"fastmoss {tool_name} failed: {err_text}")
+    raise RuntimeError(f"fastmoss {tool_name} failed after {max_retries} retries")
 
 
 def sync_enabled_categories(
@@ -84,6 +100,18 @@ def sync_enabled_categories(
     for cat in enabled_cats:
         cat_id = cat["fastmoss_id"]
         cat_name = cat["name_zh"]
+        already_synced = cur.execute(
+            "SELECT COUNT(*) FROM products WHERE category_name = ? AND rank_date = ?",
+            (cat_name, date_str),
+        ).fetchone()[0]
+        if already_synced >= top_products:
+            summary["categories"][cat_name] = {
+                "products": already_synced,
+                "new_videos": 0,
+                "updated_videos": 0,
+                "skipped_already_synced": True,
+            }
+            continue
         cat_stats = {"products": 0, "new_videos": 0, "updated_videos": 0, "top_product_titles": []}
 
         prod_data = call_fastmoss(
