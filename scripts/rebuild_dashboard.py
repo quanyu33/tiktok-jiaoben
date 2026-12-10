@@ -1,6 +1,22 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from db import get_conn
+
+BJT = timezone(timedelta(hours=8))
+
+
+def to_bjt_date(iso_ts: str | None, fallback: str = "") -> str:
+    if not iso_ts:
+        return fallback
+    try:
+        dt = datetime.fromisoformat(iso_ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(BJT).strftime("%Y-%m-%d")
+    except Exception:
+        return str(iso_ts)[:10]
+
 
 DASHBOARD_PATH = Path(
     "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
@@ -84,6 +100,7 @@ def rebuild_dashboard() -> Path:
         """
         SELECT v.video_id, v.category_name, COALESCE(p.title, '') AS title,
                v.units_sold, v.play_count, v.duration, v.tiktok_url,
+               v.first_seen_date, a.analyzed_at,
                COALESCE(v.archive_name, '待满50条归档') AS archive_name,
                v.is_compressed, v.raw_transcript, v.raw_transcript_zh,
                a.attribution, a.attribution_reason, a.hook_type, a.core_pain_point,
@@ -112,11 +129,16 @@ def rebuild_dashboard() -> Path:
 
     videos_js = []
     total_sales = 0
+    batch_counts: dict[str, int] = {}
     for r in rows:
         reason = r["attribution_reason"] or ""
         is_dup = "[矩阵同配音复用" in reason
         sales = int(r["units_sold"] or 0)
         total_sales += sales
+        seen_date = r["first_seen_date"] or ""
+        batch_date = to_bjt_date(r["analyzed_at"], fallback=seen_date)
+        if batch_date:
+            batch_counts[batch_date] = batch_counts.get(batch_date, 0) + 1
         codes = classify_codes(
             r["hook_type"],
             r["selling_point_presentation"],
@@ -135,6 +157,8 @@ def rebuild_dashboard() -> Path:
                 "dur": int(r["duration"] or 0),
                 "attr": r["attribution"] or "balanced",
                 "url": r["tiktok_url"] or "",
+                "batchDate": batch_date,
+                "seenDate": seen_date,
                 "hookType": r["hook_type"] or "",
                 "reason": reason,
                 "pain": r["core_pain_point"] or "",
@@ -151,6 +175,14 @@ def rebuild_dashboard() -> Path:
                 "cCode": codes["c"],
             }
         )
+
+    batch_dates = sorted(batch_counts.keys(), reverse=True)
+    latest_batch = batch_dates[0] if batch_dates else ""
+    latest_batch_count = batch_counts.get(latest_batch, 0)
+    date_options = "\n".join(
+        f'            <option value="{d}">{"最新一批 · " if idx == 0 else ""}{d} ({batch_counts[d]}条)</option>'
+        for idx, d in enumerate(batch_dates)
+    )
 
     prefs_js = [{"type": r["rule_type"], "text": r["rule_text"]} for r in prefs_rows]
     archive_pct = min(100, round((pending_archive / 50) * 100))
@@ -1415,6 +1447,10 @@ def rebuild_dashboard() -> Path:
           <span class="metric-val">{total_sales:,}</span>
         </div>
         <div class="metric">
+          <span class="metric-label">最新入库批次</span>
+          <span class="metric-val" style="color:var(--accent)">{latest_batch} <span style="font-size:12px;font-weight:500;">(+{latest_batch_count})</span></span>
+        </div>
+        <div class="metric">
           <span class="metric-label">已压缩归档</span>
           <span class="metric-val">{total_archived}</span>
         </div>
@@ -1432,9 +1468,13 @@ def rebuild_dashboard() -> Path:
         <div class="toolbar-row">
           <div class="search-box">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input id="search-input" class="search-input" type="text" placeholder="搜索商品名、Hook、编号 (H2/S3/R4)、中英文台词..." />
+            <input id="search-input" class="search-input" type="text" placeholder="搜索商品名、Hook、日期 (如2026-12-10)、编号 (H2/S3)..." />
             <span class="kbd-hint">/</span>
           </div>
+          <select id="date-filter" class="control-select" aria-label="入库日期筛选">
+            <option value="all">全部批次日期</option>
+{date_options}
+          </select>
           <select id="attr-filter" class="control-select" aria-label="归因筛选">
             <option value="all">全部归因</option>
             <option value="balanced">双轮驱动</option>
@@ -1442,7 +1482,8 @@ def rebuild_dashboard() -> Path:
             <option value="script_driven">脚本驱动</option>
           </select>
           <select id="sort-filter" class="control-select" aria-label="排序方式">
-            <option value="sales_desc">按销量降序</option>
+            <option value="date_desc">按最新入库优先</option>
+            <option value="sales_desc">按总销量降序</option>
             <option value="plays_desc">按播放降序</option>
             <option value="dur_asc">按时长从短到长</option>
           </select>
@@ -1492,6 +1533,7 @@ def rebuild_dashboard() -> Path:
     const VIDEOS = {json.dumps(videos_js, ensure_ascii=False)};
     const PREFS = {json.dumps(prefs_js, ensure_ascii=False)};
     const CATS = {json.dumps(cats, ensure_ascii=False)};
+    const LATEST_BATCH = {json.dumps(latest_batch, ensure_ascii=False)};
     const byId = Object.fromEntries(VIDEOS.map(v => [v.id, v]));
     const ATTR_LABEL = {{ balanced: "双轮驱动", visual_driven: "画面驱动", script_driven: "脚本驱动" }};
     const ATTR_CLASS = {{ balanced: "badge-bal", visual_driven: "badge-vis", script_driven: "badge-scr" }};
@@ -1529,6 +1571,10 @@ def rebuild_dashboard() -> Path:
       return String(n);
     }}
 
+    function shortDate(d) {{
+      return d && d.length >= 10 ? d.slice(5) : (d || "");
+    }}
+
     function showToast(msg) {{
       const t = document.getElementById("toast");
       t.textContent = msg || "已复制到剪贴板";
@@ -1543,7 +1589,12 @@ def rebuild_dashboard() -> Path:
 
     function renderCatPills() {{
       const hideDups = document.getElementById("hide-dups").checked;
-      const base = hideDups ? VIDEOS.filter(v => !v.dup) : VIDEOS;
+      const dateVal = document.getElementById("date-filter").value;
+      const base = VIDEOS.filter(v => {{
+        if (hideDups && v.dup) return false;
+        if (dateVal !== "all" && v.batchDate !== dateVal) return false;
+        return true;
+      }});
       const counts = {{}};
       base.forEach(v => {{ counts[v.cat] = (counts[v.cat] || 0) + 1; }});
 
@@ -1565,24 +1616,32 @@ def rebuild_dashboard() -> Path:
 
     function getFilteredVideos() {{
       const q = document.getElementById("search-input").value.trim().toLowerCase();
+      const dateVal = document.getElementById("date-filter").value;
       const attr = document.getElementById("attr-filter").value;
       const sort = document.getElementById("sort-filter").value;
       const hideDups = document.getElementById("hide-dups").checked;
 
       const list = VIDEOS.filter(v => {{
         if (hideDups && v.dup) return false;
+        if (dateVal !== "all" && v.batchDate !== dateVal) return false;
         if (activeCat !== "all" && v.cat !== activeCat) return false;
         if (attr !== "all" && v.attr !== attr) return false;
         if (q) {{
-          const hay = `${{v.title}} ${{v.hookType}} ${{v.hCode}} ${{v.sCode}} ${{v.rCode}} ${{v.cCode}} ${{v.zh}} ${{v.en}} ${{v.formula}} ${{v.cat}} ${{v.archive}}`.toLowerCase();
+          const hay = `${{v.title}} ${{v.hookType}} ${{v.hCode}} ${{v.sCode}} ${{v.rCode}} ${{v.cCode}} ${{v.zh}} ${{v.en}} ${{v.formula}} ${{v.cat}} ${{v.archive}} ${{v.batchDate}} ${{v.seenDate}}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }}
         return true;
       }});
 
-      if (sort === "plays_desc") list.sort((a, b) => b.plays - a.plays);
-      else if (sort === "dur_asc") list.sort((a, b) => (a.dur || 999) - (b.dur || 999));
-      else list.sort((a, b) => b.sales - a.sales);
+      if (sort === "date_desc") {{
+        list.sort((a, b) => (b.batchDate || "").localeCompare(a.batchDate || "") || (b.sales - a.sales));
+      }} else if (sort === "plays_desc") {{
+        list.sort((a, b) => b.plays - a.plays);
+      }} else if (sort === "dur_asc") {{
+        list.sort((a, b) => (a.dur || 999) - (b.dur || 999));
+      }} else {{
+        list.sort((a, b) => b.sales - a.sales);
+      }}
       return list;
     }}
 
@@ -1592,7 +1651,7 @@ def rebuild_dashboard() -> Path:
       const container = document.getElementById("video-list");
 
       if (!list.length) {{
-        container.innerHTML = `<div class="empty-state">没有匹配条件的爆款脚本，试试切换类目或清空关键词</div>`;
+        container.innerHTML = `<div class="empty-state">没有匹配条件的爆款脚本，试试切换日期、类目或清空关键词</div>`;
         document.getElementById("video-detail").innerHTML = `<div class="empty-state" style="border:none;">左侧暂无可预览脚本</div>`;
         return;
       }}
@@ -1603,10 +1662,15 @@ def rebuild_dashboard() -> Path:
 
       container.innerHTML = list.map(v => {{
         const isSel = v.id === selectedId;
+        const isNew = v.batchDate && v.batchDate === LATEST_BATCH;
+        const dateBadge = isNew
+          ? `<span class="badge badge-code">${{esc(shortDate(v.batchDate))}} 新</span>`
+          : (v.batchDate ? `<span class="badge badge-cat mono">${{esc(shortDate(v.batchDate))}}</span>` : '');
         return `
           <div onclick="selectVideo('${{v.id}}')" class="video-card ${{isSel ? 'selected' : ''}}">
             <div class="card-top">
               <div class="badges">
+                ${{dateBadge}}
                 <span class="badge badge-cat">${{esc(v.cat)}}</span>
                 <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
                 ${{v.dup ? '<span class="badge badge-dup">矩阵复用</span>' : ''}}
@@ -1632,10 +1696,12 @@ def rebuild_dashboard() -> Path:
       const v = byId[selectedId];
       if (!v) return;
       const isSingle = scriptView !== "both";
+      const isNew = v.batchDate && v.batchDate === LATEST_BATCH;
       document.getElementById("video-detail").innerHTML = `
         <div class="detail-header">
           <div style="min-width:0;flex:1;">
             <div class="badges">
+              ${{isNew ? `<span class="badge badge-code">最新批次 · ${{esc(v.batchDate)}}</span>` : (v.batchDate ? `<span class="badge badge-cat mono">入库 ${{esc(v.batchDate)}}</span>` : '')}}
               <span class="badge badge-cat">${{esc(v.cat)}}</span>
               <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
               <span class="badge badge-code">${{esc(v.hCode)}} · ${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
@@ -1645,6 +1711,7 @@ def rebuild_dashboard() -> Path:
               <span>销量 <strong style="color:var(--ink)">${{v.sales.toLocaleString()}}</strong></span>
               <span>播放 <strong style="color:var(--ink)">${{fmtNum(v.plays)}}</strong></span>
               <span>时长 <strong style="color:var(--ink)">${{v.dur}}s</strong></span>
+              ${{v.seenDate ? `<span>榜单日期 <strong style="color:var(--ink)">${{esc(v.seenDate)}}</strong></span>` : ''}}
               <span>归档 ${{esc(v.archive)}}</span>
             </div>
           </div>
@@ -1908,6 +1975,10 @@ def rebuild_dashboard() -> Path:
     }});
 
     document.getElementById("search-input").addEventListener("input", renderVideoList);
+    document.getElementById("date-filter").addEventListener("change", () => {{
+      renderCatPills();
+      renderVideoList();
+    }});
     document.getElementById("attr-filter").addEventListener("change", renderVideoList);
     document.getElementById("sort-filter").addEventListener("change", renderVideoList);
     document.getElementById("hide-dups").addEventListener("change", () => {{
