@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -82,6 +83,9 @@ def sync_enabled_categories(
     2) For each product, fetch top N associated videos sorted by units_sold desc.
     3) Upsert into SQLite with full deduplication.
     """
+    key = os.environ.get("FASTMOSS_MCP_KEY")
+    if key:
+        subprocess.run(["fastmoss", "set", "api-key", key], capture_output=True, text=True, timeout=15)
     update_category_ids()
     if not date_str:
         # FastMoss daily rank requires completed day (yesterday)
