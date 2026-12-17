@@ -374,16 +374,62 @@ def sync_enabled_categories(
 
     conn.close()
     try:
-        summary["remaining_quota"] = client.get_quota()
+        quota_data = client.get_quota()
+        summary["remaining_quota"] = quota_data
+        est_vid_daily = max(summary["api_calls"]["videoList"], 40)
+        summary["quota_alerts"] = evaluate_quota_alerts(
+            quota_data,
+            enabled_cat_count=max(len(enabled_cats), 7),
+            est_daily_video_calls=est_vid_daily,
+            warn_days=3,
+        )
     except Exception as e:
         summary["remaining_quota_error"] = str(e)
     return summary
 
 
+def evaluate_quota_alerts(
+    quota_data: dict,
+    enabled_cat_count: int = 7,
+    est_daily_video_calls: int = 40,
+    warn_days: int = 3,
+) -> dict:
+    """Compute estimated days remaining and emit alerts when <= warn_days (3 days) remain."""
+    endpoints = quota_data.get("endpoints", []) if isinstance(quota_data, dict) else []
+    by_ep = {e.get("endpoint"): int(e.get("remaining", 0)) for e in endpoints if isinstance(e, dict)}
+    top_rem = by_ep.get("/product/v1/rank/topSelling", 0)
+    vid_rem = by_ep.get("/product/v1/videoList", 0)
+
+    top_daily = max(enabled_cat_count, 1)
+    vid_daily = max(est_daily_video_calls, 1)
+    top_days = round(top_rem / top_daily, 1)
+    vid_days = round(vid_rem / vid_daily, 1)
+
+    alerts = []
+    if top_rem <= top_daily * warn_days:
+        alerts.append(
+            f"⚠️ /product/v1/rank/topSelling 仅剩 {top_rem} 次（约够 {top_days} 天，<= {warn_days} 天预警线），请提前充值！"
+        )
+    if vid_rem <= vid_daily * warn_days:
+        alerts.append(
+            f"⚠️ /product/v1/videoList 仅剩 {vid_rem} 次（按日均 ~{vid_daily} 次估约够 {vid_days} 天，<= {warn_days} 天预警线），请提前充值！"
+        )
+    return {
+        "warn_days": warn_days,
+        "estimated_days_left": {
+            "/product/v1/rank/topSelling": top_days,
+            "/product/v1/videoList": vid_days,
+        },
+        "alerts": alerts,
+    }
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] in ("--quota", "quota"):
         client = FastMossClient()
-        print(json.dumps(client.get_quota(), ensure_ascii=False, indent=2))
+        q = client.get_quota()
+        out = {"quota": q, "quota_alerts": evaluate_quota_alerts(q)}
+        print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
         top_p = int(sys.argv[1]) if len(sys.argv) > 1 else 10
         vids_p = int(sys.argv[2]) if len(sys.argv) > 2 else 5
