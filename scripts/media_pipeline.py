@@ -42,7 +42,18 @@ def process_pending_videos(limit: int = 20, whisper_model: str = "base") -> dict
 
     conn = get_conn()
     rows = conn.execute(
-        "SELECT video_id, tiktok_url, category_name FROM videos WHERE status = 'pending' ORDER BY units_sold DESC LIMIT ?",
+        """
+        WITH ranked AS (
+            SELECT video_id, tiktok_url, category_name, units_sold,
+                   ROW_NUMBER() OVER (PARTITION BY category_name ORDER BY units_sold DESC) AS rn
+            FROM videos
+            WHERE status = 'pending' AND tiktok_url IS NOT NULL AND tiktok_url != ''
+        )
+        SELECT video_id, tiktok_url, category_name
+        FROM ranked
+        ORDER BY rn ASC, units_sold DESC
+        LIMIT ?
+        """,
         (limit,),
     ).fetchall()
 
