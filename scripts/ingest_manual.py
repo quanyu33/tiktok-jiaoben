@@ -45,7 +45,7 @@ def ingest_urls(items: list[tuple[str, str, str]]):
 
     conn.commit()
     conn.close()
-    return process_pending_videos(limit=len(items), whisper_model="base")
+    return process_pending_videos(limit=len(items), whisper_model="base",batch=today,manual=True)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,99 @@
+<section id="tab-new">
+<style>
+#batchHead,#batchTools,#batchCats{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#batchHead{justify-content:space-between}#batchHead h2{font-size:23px;letter-spacing:-.5px}#batchHead small{font:600 12px system-ui;color:var(--accent);letter-spacing:1px}
+#batchTools>*{background:var(--surface);color:var(--ink);padding:11px;border:1px solid var(--border-strong);border-radius:10px;max-width:100%}
+#batchGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:18px;margin-top:20px}
+#batchGrid button{background:var(--surface);border:1px solid var(--border);border-radius:15px;overflow:hidden;text-align:left;padding:0;color:var(--ink);cursor:pointer;min-width:0;transition:.18s}
+#batchGrid button:hover{transform:translateY(-3px);box-shadow:var(--shadow-md)}
+#batchGrid figure{margin:0;position:relative;aspect-ratio:4/5;background:#292934;color:white;display:grid;place-items:center;font-size:24px}
+#batchGrid img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#batchGrid i,#batchGrid em{position:absolute;background:#111b;color:white;font:500 12px system-ui;padding:4px 9px;border-radius:20px;left:10px;top:10px}
+#batchGrid em{top:auto;bottom:10px}
+#batchGrid button{display:flex;flex-direction:column;box-shadow:var(--shadow-sm);container-type:inline-size}
+#batchGrid button:focus-visible{outline:3px solid var(--accent-ring);outline-offset:3px}
+#batchGrid figure{width:100%}
+#batchGrid .clip-copy{display:block;width:100%;padding:13px 14px 12px;flex:1}
+#batchGrid .clip-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;line-height:1.45;font-weight:700;letter-spacing:-.2px}
+#batchGrid .clip-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink-secondary);font-size:13px;line-height:1.55;margin:5px 0 0;min-height:3.1em;overflow-wrap:anywhere;text-wrap:pretty}
+#batchGrid .clip-stats{display:grid;grid-template-columns:1fr 1fr;margin:0 14px;width:calc(100% - 28px);border-top:1px solid var(--border);padding:11px 0 13px}
+#batchGrid .clip-stat{display:grid;gap:4px;min-width:0}
+#batchGrid .clip-stat+.clip-stat{border-left:1px solid var(--border);padding-left:13px}
+#batchGrid .clip-label{display:flex;align-items:center;gap:4px;color:var(--ink-secondary);font-size:11px;line-height:16px;white-space:nowrap}
+#batchGrid .clip-value{font:700 17px/1.15 Inter,Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.4px;white-space:nowrap}
+#batchGrid .clip-stat:first-child .clip-value,#batchGrid .clip-stat:first-child svg{color:var(--accent)}
+#batchGrid .clip-value span{font-size:11px;font-weight:500;margin-left:2px}
+@container (max-width:190px){
+ #batchGrid .clip-copy{padding:10px}
+ #batchGrid .clip-title{font-size:14px}
+ #batchGrid .clip-note{font-size:12px}
+ #batchGrid .clip-stats{margin:0 9px;width:calc(100% - 18px);padding:9px 0 11px}
+ #batchGrid .clip-stat+.clip-stat{padding-left:7px}
+ #batchGrid .clip-value{font-size:15px}
+ #batchGrid .clip-label{gap:2px;font-size:10px}
+}
+@container (max-width:148px){#batchGrid .clip-label svg{display:none}#batchGrid .clip-value{font-size:13px}}
+#clipDialog{width:min(900px,96vw);border:0;padding:0;background:var(--surface);color:var(--ink);border-radius:18px;margin:auto;max-height:92vh}
+#clipDialog::backdrop{background:#101018aa}
+#clipInner{display:grid;grid-template-columns:44% 56%;align-items:center}
+#clipInner video{width:100%;max-height:80vh;background:black;display:block}
+#clipInner audio{width:96%}
+#clipInner article{padding:32px;max-height:80vh;overflow:auto;line-height:1.75;overflow-wrap:anywhere}
+#clipInner p{margin:16px 0}#clipInner a{color:var(--accent)}
+#clipClose{position:absolute;right:10px;top:8px;z-index:2;border:none;border-radius:50%;background:#222d;color:white;font-size:22px;width:32px;height:32px;cursor:pointer}
+@media(max-width:850px){.topbar-inner{flex-wrap:wrap;height:auto;padding-block:8px}.nav-group{max-width:100%;overflow:auto}.segmented{white-space:nowrap}.segmented .tab-btn{padding:6px 8px}#batchGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#clipInner{display:block}#clipInner video{max-height:48vh}#clipInner article{max-height:none;padding:20px}}
+#batchGrid .source-tag{width:100%;padding:12px 14px 0;font-size:12px;color:var(--accent);display:flex;justify-content:space-between;gap:4px}
+#batchGrid .source-tag span{color:var(--ink-secondary)}
+#batchGrid .published .clip-note{-webkit-line-clamp:4}
+</style>
+<div id="batchHead"><div><small>美区日榜　/　BATCH_DATE</small><h2>最新采集 · 精选</h2></div>
+<div id="batchTools"><input id="batchSearch" type="search" placeholder="搜索商品、文案或视频 ID"><select id="batchKind"><option>按关联销量</option><option>按播放量</option><option>短视频优先</option></select></div></div>
+<details style="font-size:13px;color:var(--ink-secondary);line-height:1.9"><summary style="cursor:pointer">PICK_STATUS　·　从 TOTAL_ROWS 条新增素材中选出 PICK_ROWS 条　　查看筛选标准</summary>视频关联销量超过 500 件，播放量超过 10 万。无需口播，保留可播放的本地视频。脚本相似时对比开头画面，不同开头可分别入选，同一商品最多 5 条不同创意。广告标记单独展示。关联销量不代表单日销量，口播中的评价、优惠和产品功效需另行核实。</details><div id="batchCats"></div><div id="batchGrid"></div>
+<dialog id="clipDialog"><button id="clipClose" aria-label="关闭">×</button><div id="clipInner"></div></dialog>
+<script>
+(()=>{
+const rows=ITEM_JSON;
+const el=id=>document.getElementById(id), safe=x=>String(x||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),num=n=>Number(n).toLocaleString('en-US');
+if(rows.length&&!rows[0].src){
+ el('batchSearch').placeholder='搜索商品、创意或视频 ID';
+ el('batchHead').querySelector('small').append('　·　点击卡片打开 TikTok 原帖');
+}
+let category='全部';
+const dlg=el('clipDialog'),inner=el('clipInner');
+function stat(label,n,path){
+ const value=label==='播放量'&&n>=10000?Number((n/10000).toFixed(1)).toLocaleString('en-US')+'<span>万</span>':num(n);
+ return '<span class="clip-stat" title="'+label+' '+num(n)+'" aria-label="'+label+' '+num(n)+'"><span class="clip-label"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>'+label+'</span><span class="clip-value">'+value+'</span></span>'
+}
+function draw(){
+ const q=el('batchSearch').value.trim().toLowerCase(),k=el('batchKind').value;
+ const list=rows.filter(v=>[v.why,v.title,v.caption,v.txt,v.id].join(' ').toLowerCase().includes(q)).sort((a,b)=>k==='按播放量'?b.plays-a.plays:k==='短视频优先'?a.dur-b.dur:b.sold-a.sold);
+ el('batchCats').replaceChildren();
+ for(const cat of new Set(['全部',...rows.map(v=>v.cat)])){
+  const b=document.createElement('button');b.className='cat-pill '+(cat===category?'active':'');b.textContent=cat+'  '+list.filter(v=>cat==='全部'||v.cat===cat).length;b.onclick=()=>{category=cat;draw()};el('batchCats').append(b)
+ }
+ const grid=el('batchGrid');grid.replaceChildren();
+ for(const v of list.filter(v=>category==='全部'||v.cat===category)){
+ const b=document.createElement('button');
+ const [headline,...note]=(v.why||v.title||v.caption||'').split('｜');
+ const sales=stat('关联销量',v.sold,'<path d="M4 7h16l1 14H3L4 7Z"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/>');
+ const views=stat('播放量',v.plays,'<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke="none"/>');
+ if(!v.src){
+  b.className='published';
+  b.innerHTML='<span class="source-tag">'+safe(v.cat)+(v.ad?' · 广告':'')+'<span>'+num(v.dur)+' 秒 ↗</span></span><span class="clip-copy"><strong class="clip-title">'+safe(headline)+'</strong><span class="clip-note">'+safe(note.join('｜'))+'</span></span><span class="clip-stats">'+sales+views+'</span>';
+  b.title='在 TikTok 查看原帖';
+  b.onclick=()=>window.open(v.url,'_blank','noopener,noreferrer');
+  grid.append(b);continue
+ }
+ b.innerHTML='<figure>'+(v.cover?'<img loading="lazy" alt="" src="'+safe(v.cover)+'">':v.kind)+'<i>'+safe(v.cat)+(v.ad?' · 广告':'')+'</i><em>'+(v.cover?'▶ '+v.dur+' 秒':v.kind)+'</em></figure><span class="clip-copy"><strong class="clip-title">'+safe(headline)+'</strong><span class="clip-note">'+safe(note.join('｜')||v.caption||v.txt)+'</span></span><span class="clip-stats">'+sales+views+'</span>';
+ b.onclick=()=>{
+ const tag=v.cover?'video':'audio';
+ inner.innerHTML=(v.src?'<'+tag+' controls autoplay playsinline src="'+safe(v.src)+'"></'+tag+'>':'<center>仅提供原链接</center>')+'<article><small>'+safe(v.cat)+' · 关联销量 '+num(v.sold)+' · 播放量 '+num(v.plays)+'</small><h3>'+safe(v.why||v.title)+'</h3><small>'+safe(v.title)+'</small><p><a target="_blank" rel="noopener" href="'+safe(v.url)+'">查看 TikTok 原帖 ↗</a></p><strong>口播原文 · 自动转写</strong><p>'+safe(v.txt||(v.src?'未识别到口播，可直接看画面演示':'访问受限，未能下载'))+'</p><small>'+safe(v.caption)+'</small></article>';
+ dlg.showModal();dlg.scrollTop=0;
+ };grid.append(b)
+ }
+ if(!grid.children.length)grid.textContent='没有匹配的素材，请调整筛选条件。'
+}
+el('clipClose').onclick=()=>dlg.close();dlg.onclose=()=>inner.replaceChildren();el('batchSearch').oninput=el('batchKind').onchange=draw;draw()
+})();
+</script>
+</section>

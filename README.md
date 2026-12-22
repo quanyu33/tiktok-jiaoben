@@ -10,7 +10,29 @@
   - `fastmoss_mcp_sync.py`：FastMoss 日榜 Top10 商品 -> Top5 关联视频增量去重同步
   - `media_pipeline.py`：yt-dlp 下载 + faster-whisper 转写 + 纯 BGM 过滤
   - `save_analysis.py`：多模态拆解持久化
-  - `batch_archive.py`：满 50 条视频自动统一重命名 + 540p 压缩归档
+  - `batch_archive.py`：手动采集时检查登记满 72 小时的素材，复用已验证的播放版
   - `export_view.py`：生成格式化 Excel
   - `rebuild_dashboard.py`：从 `workflow.db` 自动重建 `index.html`
 - `dabao-quan-standards.md`：大爆 × 泉 全局协作与脚本创作标准备份
+
+## Windows 手动采集
+
+使用 Python 3.12、uv 和 FFmpeg（加入 PATH）。在仓库目录运行以下 PowerShell 命令。首次准备 Whisper small 模型需要联网，采集脚本仅加载本地缓存。
+
+```powershell
+uv venv --python 3.12 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements-windows.txt
+.venv/Scripts/python.exe -c "from faster_whisper import WhisperModel; WhisperModel('small',device='cpu',compute_type='int8')"
+```
+
+将 FastMoss OpenAPI 密钥保存在 Windows 用户环境变量 `FASTMOSS_OPENAPI_SECRET` 中。手动调用 `.\collect.ps1 -RankDate yyyy-MM-dd`，将日期替换为实际美区榜单日期。此命令会使用接口额度，不会设置定时任务。
+
+- 默认 7 个启用类目，各取 10 款商品、每款最多 5 条视频，同一商品同步后冷却 3 天。
+- 下载前要求关联销量超过 500、播放量超过 10 万。口播不限字数，同款最多 5 条。相似口播会比较开头画面。可按批次在 `scripts/picks.json` 中写入复核说明，用 null 排除指定视频。
+- 精选视频生成 H.264 播放副本，竖屏通常为 540 × 960。到期后的下一次采集会清理已登记素材。精选及已分析视频在验证播放版后移除原片，其他已登记视频删除本地副本。需要永久保留的原片请提前在项目外备份。数据库、文字和原帖链接保留。
+
+## HTML 看板与发布
+
+本机执行 `.venv/Scripts/python.exe scripts/rebuild_dashboard.py` 更新看板。浏览器打开 `index.html` 查看。没有本地精选时显示仓库的公开精选快照，点击跳转 TikTok 原帖。
+
+发布网页时使用干净的仓库副本和仓库自带的示例数据库，执行 `python scripts/rebuild_dashboard.py --public`。该选项仅切换精选数据源，历史拆解和偏好仍来自当前数据库。公开精选仅从 `scripts/featured.json` 读取商品创意、指标和原帖链接。不要提交个人数据库、Excel、私有转写、密钥或本地媒体。

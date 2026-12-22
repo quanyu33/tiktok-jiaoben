@@ -9,6 +9,8 @@ VIDEO_DIR = Path(__file__).resolve().parent.parent / "data" / "videos"
 
 def download_video(video_id: str, tiktok_url: str) -> Path | None:
     """Download TikTok video using yt-dlp."""
+    if not video_id.isdigit() or not tiktok_url.startswith("https://www.tiktok.com/"):
+        return None
     VIDEO_DIR.mkdir(parents=True, exist_ok=True)
     out_path = VIDEO_DIR / f"{video_id}.mp4"
     if out_path.exists() and out_path.stat().st_size > 0:
@@ -36,7 +38,7 @@ def download_video(video_id: str, tiktok_url: str) -> Path | None:
     return out_path
 
 
-def process_pending_videos(limit: int = 20, whisper_model: str = "base") -> dict:
+def process_pending_videos(limit: int = 20, whisper_model: str = "base", *, batch=None, manual=False) -> dict:
     """Download and transcribe pending videos, loading WhisperModel once for speed."""
     from faster_whisper import WhisperModel
 
@@ -47,21 +49,30 @@ def process_pending_videos(limit: int = 20, whisper_model: str = "base") -> dict
             SELECT video_id, tiktok_url, category_name, units_sold,
                    ROW_NUMBER() OVER (PARTITION BY category_name ORDER BY units_sold DESC) AS rn
             FROM videos
-            WHERE status = 'pending' AND tiktok_url IS NOT NULL AND tiktok_url != ''
+            WHERE status = 'pending' AND (? IS NULL OR first_seen_date=?)
+              AND ((?=1 AND product_id LIKE 'manual_%') OR
+                   (?=0 AND region='US' AND units_sold>500 AND play_count>100000))
+              AND tiktok_url IS NOT NULL AND tiktok_url != ''
         )
         SELECT video_id, tiktok_url, category_name
         FROM ranked
         ORDER BY rn ASC, units_sold DESC
         LIMIT ?
         """,
-        (limit,),
+        (batch,batch,int(manual),int(manual),limit),
     ).fetchall()
 
     if not rows:
         conn.close()
         return {"processed": 0, "transcribed": 0, "skipped_no_speech": 0, "failed": 0, "items": []}
 
-    model = WhisperModel(whisper_model, device="cpu", compute_type="int8")
+    try:
+        model = WhisperModel(whisper_model, device="cpu", compute_type="int8", local_files_only=True)
+    except (FileNotFoundError, OSError):
+        if whisper_model != "base":
+            raise
+        print("Using locally cached Whisper small for offline transcription.")
+        model = WhisperModel("small", device="cpu", compute_type="int8", local_files_only=True)
     summary = {"processed": 0, "transcribed": 0, "skipped_no_speech": 0, "failed": 0, "items": []}
 
     for idx, row in enumerate(rows, start=1):

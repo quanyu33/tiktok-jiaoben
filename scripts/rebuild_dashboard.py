@@ -18,12 +18,6 @@ def to_bjt_date(iso_ts: str | None, fallback: str = "") -> str:
         return str(iso_ts)[:10]
 
 
-DASHBOARD_PATH = Path(
-    "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/"
-    "5c000c1a-33c3-466b-8ca5-ca8e02c282c5/tiktok_script_dashboard.html"
-)
-
-
 def classify_codes(hook_type: str, selling: str, rhythm: str, cta: str) -> dict:
     ht = (hook_type or "").lower()
     sp = (selling or "").lower()
@@ -94,14 +88,14 @@ def classify_codes(hook_type: str, selling: str, rhythm: str, cta: str) -> dict:
     }
 
 
-def rebuild_dashboard() -> Path:
+def rebuild_dashboard(public=False) -> Path:
     conn = get_conn()
     rows = conn.execute(
         """
         SELECT v.video_id, v.category_name, COALESCE(p.title, '') AS title,
                v.units_sold, v.play_count, v.duration, v.tiktok_url,
                v.first_seen_date, a.analyzed_at,
-               COALESCE(v.archive_name, '待满50条归档') AS archive_name,
+               COALESCE(v.archive_name, '待周期归档') AS archive_name,
                v.is_compressed, v.raw_transcript, v.raw_transcript_zh,
                a.attribution, a.attribution_reason, a.hook_type, a.core_pain_point,
                a.selling_point_presentation, a.cta_phrase, a.emotion_rhythm,
@@ -118,11 +112,8 @@ def rebuild_dashboard() -> Path:
         "SELECT rule_type, rule_text FROM style_preferences ORDER BY id DESC"
     ).fetchall()
 
-    pending_archive = conn.execute(
-        "SELECT COUNT(*) FROM videos WHERE status='analyzed' AND is_compressed=0"
-    ).fetchone()[0]
     total_archived = conn.execute(
-        "SELECT COUNT(*) FROM videos WHERE status='analyzed' AND is_compressed=1"
+        "SELECT COUNT(*) FROM videos WHERE is_compressed=1"
     ).fetchone()[0]
     cats = sorted({r["category_name"] for r in rows})
     conn.close()
@@ -185,14 +176,16 @@ def rebuild_dashboard() -> Path:
     )
 
     prefs_js = [{"type": r["rule_type"], "text": r["rule_text"]} for r in prefs_rows]
-    archive_pct = min(100, round((pending_archive / 50) * 100))
 
+
+    from gallery import gallery
+    new_count, new_gallery = gallery(public=public)
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TikTok 爆款脚本研究台 · {len(cats)}类目 {len(videos_js)}条</title>
+  <title>TikTok 爆款脚本研究台 · 最新采集 {new_count} 条</title>
   <meta name="description" content="美区 TikTok 爆款带货视频脚本库、多模态拆解、H/S/R/C 灵感配方与审美红线研究台。" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -488,7 +481,7 @@ def rebuild_dashboard() -> Path:
       height: 100%;
       border-radius: 99px;
       background: var(--accent);
-      width: {archive_pct}%;
+      width: 100%;
       transition: width 0.3s ease;
     }}
 
@@ -1422,7 +1415,8 @@ def rebuild_dashboard() -> Path:
 
       <div class="nav-group">
         <nav class="segmented" role="tablist">
-          <button data-tab="videos" class="tab-btn active">爆款脚本库 <span class="tab-count">{len(videos_js)}</span></button>
+          <button data-tab="new" class="tab-btn active">最新采集 <span class="tab-count">{new_count}</span></button>
+          <button data-tab="videos" class="tab-btn">爆款脚本库 <span class="tab-count">{len(videos_js)}</span></button>
           <button data-tab="inspirations" class="tab-btn">灵感配方台</button>
           <button data-tab="prefs" class="tab-btn">审美偏好库 <span class="tab-count">{len(prefs_js)}</span></button>
         </nav>
@@ -1432,7 +1426,8 @@ def rebuild_dashboard() -> Path:
   </header>
 
   <main class="shell">
-    <section class="metrics-strip" aria-label="核心统计">
+    {new_gallery}
+    <section class="metrics-strip hidden" aria-label="核心统计">
       <div class="metrics-items">
         <div class="metric">
           <span class="metric-label">覆盖类目</span>
@@ -1456,14 +1451,14 @@ def rebuild_dashboard() -> Path:
         </div>
       </div>
       <div class="archive-meter">
-        <span>下批 540p 归档进度</span>
-        <div class="meter-track"><div class="meter-fill"></div></div>
-        <span class="mono" style="font-weight:600;color:var(--ink)">{pending_archive}/50</span>
+        <span>每 3 天检查归档</span>
+
+        <span class="mono" style="font-weight:600;color:var(--ink)">保留现有播放画质</span>
       </div>
     </section>
 
     <!-- TAB 1: VIDEOS -->
-    <section id="tab-videos">
+    <section id="tab-videos" class="hidden">
       <div class="toolbar">
         <div class="toolbar-row">
           <div class="search-box">
@@ -1968,7 +1963,8 @@ def rebuild_dashboard() -> Path:
       btn.addEventListener("click", () => {{
         const target = btn.dataset.tab;
         document.querySelectorAll(".topbar .tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === target));
-        ["videos", "inspirations", "prefs"].forEach(t => {{
+        document.querySelector(".metrics-strip").classList.toggle("hidden",target==="new");
+        ["new","videos", "inspirations", "prefs"].forEach(t => {{
           document.getElementById("tab-" + t).classList.toggle("hidden", t !== target);
         }});
       }});
@@ -1997,11 +1993,9 @@ def rebuild_dashboard() -> Path:
     repo_index = Path(__file__).resolve().parent.parent / "index.html"
     repo_index.write_text(html, encoding="utf-8")
     print(f"Rebuilt GitHub Pages index.html with {len(videos_js)} videos -> {repo_index}")
-    if DASHBOARD_PATH.parent.exists():
-        DASHBOARD_PATH.write_text(html, encoding="utf-8")
-        print(f"Rebuilt dashboard HTML with {len(videos_js)} videos -> {DASHBOARD_PATH}")
     return repo_index
 
 
 if __name__ == "__main__":
-    rebuild_dashboard()
+    import sys
+    rebuild_dashboard(public="--public" in sys.argv)
