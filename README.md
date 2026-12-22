@@ -33,6 +33,6 @@ uv pip install --python .venv/Scripts/python.exe -r requirements-windows.txt
 
 ## HTML 看板与发布
 
-本机执行 `.venv/Scripts/python.exe scripts/rebuild_dashboard.py` 更新看板。浏览器打开 `index.html` 查看。没有本地精选时显示仓库的公开精选快照，点击跳转 TikTok 原帖。
+本机执行 `.venv/Scripts/python.exe scripts/rebuild_dashboard.py` 更新看板。浏览器打开 `index.html` 查看。没有本地精选时显示仓库的公开精选快照，使用 FastMoss 封面链接，点击卡片在弹窗中加载 TikTok 嵌入播放器。播放受限时可打开原帖。
 
-发布网页时使用干净的仓库副本和仓库自带的示例数据库，执行 `python scripts/rebuild_dashboard.py --public`。该选项仅切换精选数据源，历史拆解和偏好仍来自当前数据库。公开精选仅从 `scripts/featured.json` 读取商品创意、指标和原帖链接。不要提交个人数据库、Excel、私有转写、密钥或本地媒体。
+发布网页时使用干净的仓库副本和仓库自带的示例数据库，执行 `python scripts/rebuild_dashboard.py --public`。该选项仅切换精选数据源，历史拆解和偏好仍来自当前数据库。公开精选仅从 `scripts/featured.json` 读取商品创意、指标、封面地址和原帖链接。不要提交个人数据库、Excel、私有转写、密钥或本地媒体。

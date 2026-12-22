@@ -42,13 +42,14 @@
 #clipInner p{margin:16px 0}#clipInner a{color:var(--accent)}
 #clipClose{position:absolute;right:10px;top:8px;z-index:2;border:none;border-radius:50%;background:#222d;color:white;font-size:22px;width:32px;height:32px;cursor:pointer}
 @media(max-width:850px){.topbar-inner{flex-wrap:wrap;height:auto;padding-block:8px}.nav-group{max-width:100%;overflow:auto}.segmented{white-space:nowrap}.segmented .tab-btn{padding:6px 8px}#batchGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#clipInner{display:block}#clipInner video{max-height:48vh}#clipInner article{max-height:none;padding:20px}}
-#batchGrid .source-tag{width:100%;padding:12px 14px 0;font-size:12px;color:var(--accent);display:flex;justify-content:space-between;gap:4px}
-#batchGrid .source-tag span{color:var(--ink-secondary)}
-#batchGrid .published .clip-note{-webkit-line-clamp:4}
+#batchGrid figure{overflow:hidden;background:linear-gradient(145deg,#41414c,#17171e)}
+#batchGrid .preview-name{font-size:16px;padding:20px;text-align:center}
+#clipInner iframe{display:block;width:100%;aspect-ratio:9/16;max-height:80vh;background:#111;border:0}
+@media(max-width:850px){#clipInner iframe{height:52vh;max-height:580px}}
 </style>
 <div id="batchHead"><div><small>美区日榜　/　BATCH_DATE</small><h2>最新采集 · 精选</h2></div>
 <div id="batchTools"><input id="batchSearch" type="search" placeholder="搜索商品、文案或视频 ID"><select id="batchKind"><option>按关联销量</option><option>按播放量</option><option>短视频优先</option></select></div></div>
-<details style="font-size:13px;color:var(--ink-secondary);line-height:1.9"><summary style="cursor:pointer">PICK_STATUS　·　从 TOTAL_ROWS 条新增素材中选出 PICK_ROWS 条　　查看筛选标准</summary>视频关联销量超过 500 件，播放量超过 10 万。无需口播，保留可播放的本地视频。脚本相似时对比开头画面，不同开头可分别入选，同一商品最多 5 条不同创意。广告标记单独展示。关联销量不代表单日销量，口播中的评价、优惠和产品功效需另行核实。</details><div id="batchCats"></div><div id="batchGrid"></div>
+<details style="font-size:13px;color:var(--ink-secondary);line-height:1.9"><summary style="cursor:pointer">PICK_STATUS　·　从 TOTAL_ROWS 条新增素材中选出 PICK_ROWS 条　　查看筛选标准</summary>视频关联销量超过 500 件，播放量超过 10 万。无需口播。脚本相似时对比开头画面，不同开头可分别入选，同一商品最多 5 条不同创意。广告标记单独展示。关联销量不代表单日销量，口播中的评价、优惠和产品功效需另行核实。</details><div id="batchCats"></div><div id="batchGrid"></div>
 <dialog id="clipDialog"><button id="clipClose" aria-label="关闭">×</button><div id="clipInner"></div></dialog>
 <script>
 (()=>{
@@ -56,7 +57,7 @@ const rows=ITEM_JSON;
 const el=id=>document.getElementById(id), safe=x=>String(x||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),num=n=>Number(n).toLocaleString('en-US');
 if(rows.length&&!rows[0].src){
  el('batchSearch').placeholder='搜索商品、创意或视频 ID';
- el('batchHead').querySelector('small').append('　·　点击卡片打开 TikTok 原帖');
+
 }
 let category='全部';
 const dlg=el('clipDialog'),inner=el('clipInner');
@@ -77,17 +78,22 @@ function draw(){
  const [headline,...note]=(v.why||v.title||v.caption||'').split('｜');
  const sales=stat('关联销量',v.sold,'<path d="M4 7h16l1 14H3L4 7Z"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/>');
  const views=stat('播放量',v.plays,'<circle cx="12" cy="12" r="9.5"/><path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke="none"/>');
- if(!v.src){
-  b.className='published';
-  b.innerHTML='<span class="source-tag">'+safe(v.cat)+(v.ad?' · 广告':'')+'<span>'+num(v.dur)+' 秒 ↗</span></span><span class="clip-copy"><strong class="clip-title">'+safe(headline)+'</strong><span class="clip-note">'+safe(note.join('｜'))+'</span></span><span class="clip-stats">'+sales+views+'</span>';
-  b.title='在 TikTok 查看原帖';
-  b.onclick=()=>window.open(v.url,'_blank','noopener,noreferrer');
-  grid.append(b);continue
- }
- b.innerHTML='<figure>'+(v.cover?'<img loading="lazy" alt="" src="'+safe(v.cover)+'">':v.kind)+'<i>'+safe(v.cat)+(v.ad?' · 广告':'')+'</i><em>'+(v.cover?'▶ '+v.dur+' 秒':v.kind)+'</em></figure><span class="clip-copy"><strong class="clip-title">'+safe(headline)+'</strong><span class="clip-note">'+safe(note.join('｜')||v.caption||v.txt)+'</span></span><span class="clip-stats">'+sales+views+'</span>';
+ b.title=headline+' · 查看视频';
+ b.innerHTML='<figure><span class="preview-name">'+safe(headline)+'</span>'+(v.cover?'<img loading="lazy" referrerpolicy="no-referrer" alt="" src="'+safe(v.cover)+'">':'')+'<i>'+safe(v.cat)+(v.ad?' · 广告':'')+'</i><em>'+(v.cover?'▶ '+v.dur+' 秒':'')+'</em></figure><span class="clip-copy"><strong class="clip-title">'+safe(headline)+'</strong><span class="clip-note">'+safe(note.join('｜')||v.caption||v.txt)+'</span></span><span class="clip-stats">'+sales+views+'</span>';
+ const image=b.querySelector('img');
+ if(image)image.onerror=async()=>{
+   image.onerror=()=>image.remove();
+   if(v.src){image.remove();return}
+   try{
+    const res=await fetch('https://www.tiktok.com/oembed?url='+encodeURIComponent(v.url),{credentials:'omit'});
+    const url=new URL((await res.json()).thumbnail_url);
+    if(url.protocol!=='https:')throw Error();
+    image.src=url.href;
+   }catch{image.remove()}
+ };
  b.onclick=()=>{
  const tag=v.cover?'video':'audio';
- inner.innerHTML=(v.src?'<'+tag+' controls autoplay playsinline src="'+safe(v.src)+'"></'+tag+'>':'<center>仅提供原链接</center>')+'<article><small>'+safe(v.cat)+' · 关联销量 '+num(v.sold)+' · 播放量 '+num(v.plays)+'</small><h3>'+safe(v.why||v.title)+'</h3><small>'+safe(v.title)+'</small><p><a target="_blank" rel="noopener" href="'+safe(v.url)+'">查看 TikTok 原帖 ↗</a></p><strong>口播原文 · 自动转写</strong><p>'+safe(v.txt||(v.src?'未识别到口播，可直接看画面演示':'访问受限，未能下载'))+'</p><small>'+safe(v.caption)+'</small></article>';
+ inner.innerHTML=(v.src?'<'+tag+' controls autoplay playsinline src="'+safe(v.src)+'"></'+tag+'>':'<iframe title="TikTok 视频" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen src="https://www.tiktok.com/player/v1/'+encodeURIComponent(v.id)+'?autoplay=1&rel=0"></iframe>')+'<article><small>'+safe(v.cat)+' · 关联销量 '+num(v.sold)+' · 播放量 '+num(v.plays)+'</small><h3>'+safe(v.why||v.title)+'</h3><small>'+safe(v.title)+'</small><p><a target="_blank" rel="noopener" href="'+safe(v.url)+'">查看 TikTok 原帖 ↗</a></p>'+(v.src?'<strong>口播原文 · 自动转写</strong><p>'+safe(v.txt||(v.src?'未识别到口播，可直接看画面演示':'访问受限，未能下载'))+'</p><small>'+safe(v.caption)+'</small>':'<p>若视频无法加载，请点击上方链接查看原帖。</p>')+'</article>';
  dlg.showModal();dlg.scrollTop=0;
  };grid.append(b)
  }
