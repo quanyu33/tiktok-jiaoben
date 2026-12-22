@@ -73,10 +73,28 @@ def select_batch(date=None):
     items.sort(key=lambda x:not x['cover'])
     return date,len(rows),items
 
+def sync_public_details(local_html):
+    """Update only approved text fields for the current public selection."""
+    snapshot = Path(__file__).with_name('featured.json')
+    data = json.loads(snapshot.read_text(encoding='utf8'))
+    html = Path(local_html).read_text(encoding='utf8')
+    rows, _ = json.JSONDecoder().raw_decode(html.split('const rows=', 1)[1])
+    by_id = {r['id']: r for r in rows}
+    if len(by_id) != len(rows) or set(by_id) != {v['id'] for v in data['items']}:
+        raise ValueError('Match the public selection and the local batch before exporting')
+    for v in data['items']:
+        source = by_id[v['id']]
+        for key in ('title', 'txt', 'caption'):
+            v[key] = source[key] or ''
+    snapshot.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+
+
 def gallery(public=False):
     date,count,items=(None,0,[]) if public else select_batch()
     if public or not items:
         published=json.loads(Path(__file__).with_name('featured.json').read_text(encoding='utf8'))
+        if any(not {'title','txt','caption'}.issubset(item) for item in published['items']):
+            raise ValueError('Missing public card details. Run --public --details-from with the matching local HTML.')
         date,count,items=published['date'],published['count'],published['items']
     review=json.loads(Path(__file__).with_name("picks.json").read_text(encoding="utf8")).get(date)
     template=Path(__file__).with_name('gallery.html').read_text(encoding='utf8')

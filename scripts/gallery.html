@@ -46,6 +46,13 @@
 #batchGrid .preview-name{font-size:16px;padding:20px;text-align:center}
 #clipInner iframe{display:block;width:100%;aspect-ratio:9/16;max-height:80vh;background:#111;border:0}
 @media(max-width:850px){#clipInner iframe{height:52vh;max-height:580px}}
+#clipInner article{align-self:start;padding:32px 30px;scrollbar-gutter:stable}
+#clipInner article small{display:block;color:var(--ink-secondary);white-space:pre-line}
+#clipInner article h3{margin:10px 0 8px;line-height:1.55}
+#clipInner article strong{display:block;border-top:1px solid var(--border);padding-top:14px}
+#clipInner .clip-script{white-space:pre-wrap;line-height:1.75;margin:8px 0 18px;user-select:text}
+#clipInner .clip-caption{margin:8px 0}
+@media(max-width:850px){#clipInner article{padding:18px}}
 </style>
 <div id="batchHead"><div><small>美区日榜　/　BATCH_DATE</small><h2>最新采集 · 精选</h2></div>
 <div id="batchTools"><input id="batchSearch" type="search" placeholder="搜索商品、文案或视频 ID"><select id="batchKind"><option>按关联销量</option><option>按播放量</option><option>短视频优先</option></select></div></div>
@@ -55,10 +62,6 @@
 (()=>{
 const rows=ITEM_JSON;
 const el=id=>document.getElementById(id), safe=x=>String(x||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'),num=n=>Number(n).toLocaleString('en-US');
-if(rows.length&&!rows[0].src){
- el('batchSearch').placeholder='搜索商品、创意或视频 ID';
-
-}
 let category='全部';
 const dlg=el('clipDialog'),inner=el('clipInner');
 function stat(label,n,path){
@@ -93,13 +96,21 @@ function draw(){
  };
  b.onclick=()=>{
  const tag=v.cover?'video':'audio';
- inner.innerHTML=(v.src?'<'+tag+' controls autoplay playsinline src="'+safe(v.src)+'"></'+tag+'>':'<iframe title="TikTok 视频" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen src="https://www.tiktok.com/player/v1/'+encodeURIComponent(v.id)+'?autoplay=1&rel=0"></iframe>')+'<article><small>'+safe(v.cat)+' · 关联销量 '+num(v.sold)+' · 播放量 '+num(v.plays)+'</small><h3>'+safe(v.why||v.title)+'</h3><small>'+safe(v.title)+'</small><p><a target="_blank" rel="noopener" href="'+safe(v.url)+'">查看 TikTok 原帖 ↗</a></p>'+(v.src?'<strong>口播原文 · 自动转写</strong><p>'+safe(v.txt||(v.src?'未识别到口播，可直接看画面演示':'访问受限，未能下载'))+'</p><small>'+safe(v.caption)+'</small>':'<p>若视频无法加载，请点击上方链接查看原帖。</p>')+'</article>';
+ const player=v.src
+  ? '<'+tag+' controls autoplay playsinline src="'+safe(v.src)+'"></'+tag+'>'
+  : '<iframe title="TikTok 视频" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen src="https://www.tiktok.com/player/v1/'+encodeURIComponent(v.id)+'?autoplay=1&rel=0"></iframe>';
+ inner.innerHTML=player+'<article tabindex="0" aria-label="视频详情">'+
+  '<small>'+safe(v.cat)+' · 关联销量 '+num(v.sold)+' · 播放量 '+num(v.plays)+'</small>'+
+  '<h3>'+safe(v.why||v.title)+'</h3><small class="clip-product">'+safe(v.title)+'</small>'+
+  '<p><a target="_blank" rel="noopener" href="'+safe(v.url)+'">查看 TikTok 原帖 ↗</a></p>'+
+  '<strong>口播原文 · 自动转写</strong><p class="clip-script">'+safe(v.txt||'未识别到口播，可直接看画面演示')+'</p>'+
+  (v.caption?'<strong>视频描述</strong><small class="clip-caption">'+safe(v.caption)+'</small>':'')+'</article>';
  dlg.showModal();dlg.scrollTop=0;
  };grid.append(b)
  }
  if(!grid.children.length)grid.textContent='没有匹配的素材，请调整筛选条件。'
 }
-el('clipClose').onclick=()=>dlg.close();dlg.onclose=()=>inner.replaceChildren();el('batchSearch').oninput=el('batchKind').onchange=draw;draw()
+el('clipClose').onclick=()=>dlg.close();dlg.onclose=()=>{if(!dlg.open)inner.replaceChildren()};el('batchSearch').oninput=el('batchKind').onchange=draw;draw()
 })();
 </script>
 </section>

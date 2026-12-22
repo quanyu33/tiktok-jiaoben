@@ -1997,5 +1997,14 @@ def rebuild_dashboard(public=False) -> Path:
 
 
 if __name__ == "__main__":
-    import sys
-    rebuild_dashboard(public="--public" in sys.argv)
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--public", action="store_true")
+    parser.add_argument("--details-from", type=Path, help="Local dashboard with approved text for the public selection")
+    args = parser.parse_args()
+    if args.details_from:
+        if not args.public:
+            parser.error("--details-from requires --public")
+        from gallery import sync_public_details
+        sync_public_details(args.details_from)
+    rebuild_dashboard(public=args.public)
