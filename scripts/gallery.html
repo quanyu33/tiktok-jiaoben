@@ -54,9 +54,9 @@
 #clipInner .clip-caption{margin:8px 0}
 @media(max-width:850px){#clipInner article{padding:18px}}
 </style>
-<div id="batchHead"><div><small>美区日榜　/　BATCH_DATE</small><h2>最新采集 · 精选</h2></div>
-<div id="batchTools"><input id="batchSearch" type="search" placeholder="搜索商品、文案或视频 ID"><select id="batchKind"><option>按关联销量</option><option>按播放量</option><option>短视频优先</option></select></div></div>
-<details style="font-size:13px;color:var(--ink-secondary);line-height:1.9"><summary style="cursor:pointer">PICK_STATUS　·　从 TOTAL_ROWS 条新增素材中选出 PICK_ROWS 条　　查看筛选标准</summary>视频关联销量超过 500 件，播放量超过 10 万。无需口播。脚本相似时对比开头画面，不同开头可分别入选，同一商品最多 5 条不同创意。广告标记单独展示。关联销量不代表单日销量，口播中的评价、优惠和产品功效需另行核实。</details><div id="batchCats"></div><div id="batchGrid"></div>
+<div id="batchHead"><div><small>美区日榜　/　<span id="activeRankDate">BATCH_DATE</span></small><h2>最新采集 · 精选</h2></div>
+<div id="batchTools"><select hidden id="rankDate" aria-label="切换美区榜单日期"></select><input id="batchSearch" type="search" placeholder="搜索商品、文案或视频 ID"><select id="batchKind"><option>按关联销量</option><option>按播放量</option><option>短视频优先</option></select></div></div>
+<details style="font-size:13px;color:var(--ink-secondary);line-height:1.9"><summary style="cursor:pointer"><span id="batchInfo">PICK_STATUS　·　从 TOTAL_ROWS 条新增素材中选出 PICK_ROWS 条</span>　　查看筛选标准</summary>视频关联销量超过 500 件，播放量超过 10 万。无需口播。脚本相似时对比开头画面，不同开头可分别入选，同一商品最多 5 条不同创意。广告标记单独展示。关联销量不代表单日销量，口播中的评价、优惠和产品功效需另行核实。</details><div id="batchCats"></div><div id="batchGrid"></div>
 <dialog id="clipDialog"><button id="clipClose" aria-label="关闭">×</button><div id="clipInner"></div></dialog>
 <script>
 (()=>{
@@ -68,11 +68,30 @@ function stat(label,n,path){
  const value=label==='播放量'&&n>=10000?Number((n/10000).toFixed(1)).toLocaleString('en-US')+'<span>万</span>':num(n);
  return '<span class="clip-stat" title="'+label+' '+num(n)+'" aria-label="'+label+' '+num(n)+'"><span class="clip-label"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>'+label+'</span><span class="clip-value">'+value+'</span></span>'
 }
+const previousBatch=PREVIOUS_JSON;
+let activeRows=rows;
+if(previousBatch){
+ const picker=el('rankDate'),info=el('batchInfo'),todayInfo=info.textContent;
+ const latest=el('activeRankDate').textContent;
+ picker.add(new Option(latest+' · '+rows.length+' 条',latest));
+ picker.add(new Option(previousBatch.date+' · '+previousBatch.items.length+' 条',previousBatch.date));
+ picker.hidden=false;
+ picker.onchange=()=>{
+  const newest=picker.value===latest;
+  activeRows=newest?rows:previousBatch.items;
+  info.textContent=newest?todayInfo:'开头画面已复核　·　从 '+previousBatch.count+' 条新增素材中选出 '+activeRows.length+' 条';
+  el('activeRankDate').textContent=picker.value;
+  document.querySelector('[data-tab="new"] .tab-count').textContent=activeRows.length;
+  category='全部';
+  el('batchSearch').value='';
+  draw();
+ };
+}
 function draw(){
  const q=el('batchSearch').value.trim().toLowerCase(),k=el('batchKind').value;
- const list=rows.filter(v=>[v.why,v.title,v.caption,v.txt,v.id].join(' ').toLowerCase().includes(q)).sort((a,b)=>k==='按播放量'?b.plays-a.plays:k==='短视频优先'?a.dur-b.dur:b.sold-a.sold);
+ const list=activeRows.filter(v=>[v.why,v.title,v.caption,v.txt,v.id].join(' ').toLowerCase().includes(q)).sort((a,b)=>k==='按播放量'?b.plays-a.plays:k==='短视频优先'?a.dur-b.dur:b.sold-a.sold);
  el('batchCats').replaceChildren();
- for(const cat of new Set(['全部',...rows.map(v=>v.cat)])){
+ for(const cat of new Set(['全部',...activeRows.map(v=>v.cat)])){
   const b=document.createElement('button');b.className='cat-pill '+(cat===category?'active':'');b.textContent=cat+'  '+list.filter(v=>cat==='全部'||v.cat===cat).length;b.onclick=()=>{category=cat;draw()};el('batchCats').append(b)
  }
  const grid=el('batchGrid');grid.replaceChildren();

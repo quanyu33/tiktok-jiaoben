@@ -86,16 +86,46 @@ def sync_public_details(local_html):
         source = by_id[v['id']]
         for key in ('title', 'txt', 'caption'):
             v[key] = source[key] or ''
+    if 'previous' in data:
+        prior, _ = json.JSONDecoder().raw_decode(html.split('const previousBatch=', 1)[1])
+        if not prior or prior['date'] != data['previous']['date']:
+            raise ValueError('Previous batch dates do not match')
+        prior_rows = {r['id']: r for r in prior['items']}
+        if set(prior_rows) != {v['id'] for v in data['previous']['items']}:
+            raise ValueError('Previous batch selections do not match')
+        for video in data['previous']['items']:
+            for key in ('title', 'txt', 'caption'):
+                video[key] = prior_rows[video['id']][key] or ''
     snapshot.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
+
+
+def previous_local_batch(batch):
+    reviews = json.loads(Path(__file__).with_name("picks.json").read_text(encoding="utf8"))
+    if batch in reviews:
+        _, total, videos = select_batch(batch)
+        if videos:
+            return dict(date=batch, count=total, items=videos)
 
 
 def gallery(public=False):
     date,count,items=(None,0,[]) if public else select_batch()
-    if public or not items:
+    use_snapshot = public or not items
+    if use_snapshot:
         published=json.loads(Path(__file__).with_name('featured.json').read_text(encoding='utf8'))
         if any(not {'title','txt','caption'}.issubset(item) for item in published['items']):
             raise ValueError('Missing public card details. Run --public --details-from with the matching local HTML.')
         date,count,items=published['date'],published['count'],published['items']
     review=json.loads(Path(__file__).with_name("picks.json").read_text(encoding="utf8")).get(date)
     template=Path(__file__).with_name('gallery.html').read_text(encoding='utf8')
+    previous = None
+    if date:
+        from datetime import date as day, timedelta
+        yesterday = (day.fromisoformat(date) - timedelta(days=1)).isoformat()
+        if use_snapshot:
+            candidate = published.get('previous')
+            if candidate and candidate['date'] == yesterday:
+                previous = candidate
+        else:
+            previous = previous_local_batch(yesterday)
+    template = template.replace('PREVIOUS_JSON', json.dumps(previous, ensure_ascii=False).replace('<', r'\u003c'))
     return len(items),template.replace('PICK_STATUS','开头画面已复核' if review is not None else '自动初筛').replace('TOTAL_ROWS',str(count)).replace('PICK_ROWS',str(len(items))).replace('BATCH_DATE',date or '').replace('ITEM_JSON',json.dumps(items,ensure_ascii=False).replace('<',r'\u003c'))
