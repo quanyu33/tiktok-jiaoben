@@ -35,4 +35,10 @@ uv pip install --python .venv/Scripts/python.exe -r requirements-windows.txt
 
 本机执行 `.venv/Scripts/python.exe scripts/rebuild_dashboard.py` 更新看板。浏览器打开 `index.html` 查看。没有本地精选时显示仓库的公开精选快照，使用 FastMoss 封面链接，点击卡片在弹窗中加载 TikTok 嵌入播放器。播放受限时可打开原帖。
 
-发布网页时使用干净的仓库副本和仓库自带的示例数据库，执行 `python scripts/rebuild_dashboard.py --public`。该选项仅切换精选数据源，历史拆解和偏好仍来自当前数据库。公开精选仅从 `scripts/featured.json` 读取商品创意、指标、封面地址、原帖链接及已授权公开的商品标题、口播和视频描述。更新同批精选详情时，在发布副本执行 `python scripts/rebuild_dashboard.py --public --details-from 本地看板路径`。脚本按视频 ID 核对整批素材，仅同步这三个文字字段，未识别到口播时保留空值。不要提交个人数据库、Excel、私有转写、密钥或本地媒体。
+### 脚本入库与核验
+
+采集后若缺少拆解，程序会写入本地待办 `data/analysis/日期.pending.json` 并报告未完成。复核精选后，逐条填写中文译文、归因和依据、开头类型及原句、痛点、卖点、节奏、画面、收尾引导和可复刻结构。无口播时如实写明，用动作顺序描述画面。将确认稿另存为 `data/analysis/日期.json`，运行 `python scripts/script_batch.py yyyy-MM-dd` 导入。此步骤不调用采集接口。多天可一次传入多个日期。
+
+看板按美区榜单日期筛选，详情另列实际入库日。网址追加 `#scripts` 直达脚本库，追加 `#scripts/yyyy-MM-dd` 打开指定榜单。生成时校验最新采集与脚本库逐条对应。
+
+在干净的发布副本中更新已获准的精选清单、封面和复核记录，执行 `python scripts/rebuild_dashboard.py --public --details-from 本地看板路径`。发布数据来自仓库原有示例、精选快照 `scripts/featured.json` 和公开脚本 `scripts/library.json`。仅导出 picks.json 中复核通过的 ID 和指定字段。仅重建公开页面使用 `--public`。不得提交本地数据库、待办、Excel、未授权的转写、密钥或媒体文件。

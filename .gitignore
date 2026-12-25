@@ -10,3 +10,5 @@ __pycache__/
 *.token
 .venv/
 data/*.db-*
+
+data/analysis/

@@ -97,7 +97,7 @@ def rebuild_dashboard(public=False) -> Path:
                v.first_seen_date, a.analyzed_at,
                COALESCE(v.archive_name, '待周期归档') AS archive_name,
                v.is_compressed, v.raw_transcript, v.raw_transcript_zh,
-               a.attribution, a.attribution_reason, a.hook_type, a.core_pain_point,
+               a.attribution, a.attribution_reason, a.hook_type, a.hook_content, a.core_pain_point,
                a.selling_point_presentation, a.cta_phrase, a.emotion_rhythm,
                a.visual_summary, a.reusable_structure
         FROM videos v
@@ -127,7 +127,8 @@ def rebuild_dashboard(public=False) -> Path:
         sales = int(r["units_sold"] or 0)
         total_sales += sales
         seen_date = r["first_seen_date"] or ""
-        batch_date = to_bjt_date(r["analyzed_at"], fallback=seen_date)
+        entered = to_bjt_date(r["analyzed_at"], fallback=seen_date)
+        batch_date = seen_date or entered
         if batch_date:
             batch_counts[batch_date] = batch_counts.get(batch_date, 0) + 1
         codes = classify_codes(
@@ -150,6 +151,8 @@ def rebuild_dashboard(public=False) -> Path:
                 "url": r["tiktok_url"] or "",
                 "batchDate": batch_date,
                 "seenDate": seen_date,
+                "entered": entered,
+                "hook": r["hook_content"] or "",
                 "hookType": r["hook_type"] or "",
                 "reason": reason,
                 "pain": r["core_pain_point"] or "",
@@ -167,6 +170,15 @@ def rebuild_dashboard(public=False) -> Path:
             }
         )
 
+    if public or Path(__file__).with_name("library.json").exists():
+        from public_library import merge_library
+        videos_js = merge_library(videos_js, public)
+        cats = sorted({r['cat'] for r in videos_js})
+        total_sales = sum(r['sales'] for r in videos_js)
+        batch_counts = {}
+        for entry in videos_js:
+            key = entry['batchDate']
+            batch_counts[key] = batch_counts.get(key, 0) + 1
     batch_dates = sorted(batch_counts.keys(), reverse=True)
     latest_batch = batch_dates[0] if batch_dates else ""
     latest_batch_count = batch_counts.get(latest_batch, 0)
@@ -180,12 +192,15 @@ def rebuild_dashboard(public=False) -> Path:
 
     from gallery import gallery
     new_count, new_gallery = gallery(public=public)
+    from script_batch import verify_gallery
+    verify_gallery(new_gallery, videos_js)
+    videos_json = json.dumps(videos_js, ensure_ascii=False).replace('<', r'\u003c')
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TikTok 爆款脚本研究台 · 最新采集 {new_count} 条</title>
+  <title>TikTok 爆款脚本研究台 · 已拆解 {len(videos_js)} 条</title>
   <meta name="description" content="美区 TikTok 爆款带货视频脚本库、多模态拆解、H/S/R/C 灵感配方与审美红线研究台。" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1442,7 +1457,7 @@ def rebuild_dashboard(public=False) -> Path:
           <span class="metric-val">{total_sales:,}</span>
         </div>
         <div class="metric">
-          <span class="metric-label">最新入库批次</span>
+          <span class="metric-label">最新拆解榜单</span>
           <span class="metric-val" style="color:var(--accent)">{latest_batch} <span style="font-size:12px;font-weight:500;">(+{latest_batch_count})</span></span>
         </div>
         <div class="metric">
@@ -1466,8 +1481,8 @@ def rebuild_dashboard(public=False) -> Path:
             <input id="search-input" class="search-input" type="text" placeholder="搜索商品名、Hook、日期 (如2026-12-10)、编号 (H2/S3)..." />
             <span class="kbd-hint">/</span>
           </div>
-          <select id="date-filter" class="control-select" aria-label="入库日期筛选">
-            <option value="all">全部批次日期</option>
+          <select id="date-filter" class="control-select" aria-label="榜单日期筛选">
+            <option value="all">全部榜单日期</option>
 {date_options}
           </select>
           <select id="attr-filter" class="control-select" aria-label="归因筛选">
@@ -1477,7 +1492,7 @@ def rebuild_dashboard(public=False) -> Path:
             <option value="script_driven">脚本驱动</option>
           </select>
           <select id="sort-filter" class="control-select" aria-label="排序方式">
-            <option value="date_desc">按最新入库优先</option>
+            <option value="date_desc">按最新榜单优先</option>
             <option value="sales_desc">按总销量降序</option>
             <option value="plays_desc">按播放降序</option>
             <option value="dur_asc">按时长从短到长</option>
@@ -1525,7 +1540,7 @@ def rebuild_dashboard(public=False) -> Path:
   <div id="toast" class="toast">已复制到剪贴板</div>
 
   <script>
-    const VIDEOS = {json.dumps(videos_js, ensure_ascii=False)};
+    const VIDEOS = {videos_json};
     const PREFS = {json.dumps(prefs_js, ensure_ascii=False)};
     const CATS = {json.dumps(cats, ensure_ascii=False)};
     const LATEST_BATCH = {json.dumps(latest_batch, ensure_ascii=False)};
@@ -1534,7 +1549,7 @@ def rebuild_dashboard(public=False) -> Path:
     const ATTR_CLASS = {{ balanced: "badge-bal", visual_driven: "badge-vis", script_driven: "badge-scr" }};
 
     let activeCat = "all";
-    let selectedId = VIDEOS[0]?.id || "";
+    let selectedId = "";
     let scriptView = "both";
 
     // Theme init
@@ -1696,7 +1711,7 @@ def rebuild_dashboard(public=False) -> Path:
         <div class="detail-header">
           <div style="min-width:0;flex:1;">
             <div class="badges">
-              ${{isNew ? `<span class="badge badge-code">最新批次 · ${{esc(v.batchDate)}}</span>` : (v.batchDate ? `<span class="badge badge-cat mono">入库 ${{esc(v.batchDate)}}</span>` : '')}}
+              ${{isNew ? `<span class="badge badge-code">最新榜单 · ${{esc(v.batchDate)}}</span>` : (v.batchDate ? `<span class="badge badge-cat mono">榜单 ${{esc(v.batchDate)}}</span>` : '')}}
               <span class="badge badge-cat">${{esc(v.cat)}}</span>
               <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
               <span class="badge badge-code">${{esc(v.hCode)}} · ${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
@@ -1706,7 +1721,7 @@ def rebuild_dashboard(public=False) -> Path:
               <span>销量 <strong style="color:var(--ink)">${{v.sales.toLocaleString()}}</strong></span>
               <span>播放 <strong style="color:var(--ink)">${{fmtNum(v.plays)}}</strong></span>
               <span>时长 <strong style="color:var(--ink)">${{v.dur}}s</strong></span>
-              ${{v.seenDate ? `<span>榜单日期 <strong style="color:var(--ink)">${{esc(v.seenDate)}}</strong></span>` : ''}}
+              ${{v.entered ? `<span>拆解入库 <strong style="color:var(--ink)">${{esc(v.entered)}}</strong></span>` : ''}}
               <span>归档 ${{esc(v.archive)}}</span>
             </div>
           </div>
@@ -1723,27 +1738,28 @@ def rebuild_dashboard(public=False) -> Path:
         <div class="script-section">
           <div class="script-bar">
             <div class="segmented">
-              <button onclick="setScriptView('both')" class="tab-btn ${{scriptView==='both'?'active':''}}">中英对照</button>
+              <button onclick="setScriptView('both')" class="tab-btn ${{scriptView==='both'?'active':''}}">双语对照</button>
               <button onclick="setScriptView('zh')" class="tab-btn ${{scriptView==='zh'?'active':''}}">仅中文</button>
-              <button onclick="setScriptView('en')" class="tab-btn ${{scriptView==='en'?'active':''}}">仅英文</button>
+              <button onclick="setScriptView('en')" class="tab-btn ${{scriptView==='en'?'active':''}}">仅原文</button>
             </div>
             <div style="display:flex;gap:6px;">
               <button onclick="copyText(byId['${{v.id}}'].zh, '已复制中文脚本')" class="btn btn-ghost">复制中文</button>
-              <button onclick="copyText(byId['${{v.id}}'].en, '已复制英文脚本')" class="btn btn-ghost">复制英文</button>
+              <button onclick="copyText(byId['${{v.id}}'].en, '已复制原文脚本')" class="btn btn-ghost">复制原文</button>
             </div>
           </div>
 
+          <p style="font-size:12px;color:var(--ink-secondary);margin:8px 0">原声转写可能有误。产品参数、安全说法、价格与优惠来自达人口述，使用前请核实。</p>
           <div class="script-grid ${{isSingle ? 'single' : ''}}">
             ${{scriptView !== 'en' ? `
               <div class="script-box">
-                <div class="script-box-label"><span>中文完整直译</span><span class="mono">ZH</span></div>
+                <div class="script-box-label"><span>${{v.en ? '中文译文' : '画面脚本'}}</span><span class="mono">ZH</span></div>
                 <p class="script-body">${{esc(v.zh)}}</p>
               </div>
             ` : ''}}
             ${{scriptView !== 'zh' ? `
               <div class="script-box">
-                <div class="script-box-label"><span>原语种完整口播</span><span class="mono">EN</span></div>
-                <p class="script-body">${{esc(v.en)}}</p>
+                <div class="script-box-label"><span>原声自动转写</span><span class="mono">原文</span></div>
+                <p class="script-body">${{esc(v.en || '未识别到口播，请看画面拆解')}}</p>
               </div>
             ` : ''}}
           </div>
@@ -1756,8 +1772,8 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.reason)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">前 3 秒 Hook <span class="badge badge-code">${{esc(v.hCode)}}</span></div>
-            <div class="bd-val">${{esc(v.hookType)}}</div>
+            <div class="bd-label">开场钩子 <span class="badge badge-code">${{esc(v.hCode)}}</span></div>
+            <div class="bd-val">${{esc(v.hookType)}}<p style="margin-top:6px;overflow-wrap:anywhere">${{esc(v.hook)}}</p></div>
           </div>
           <div class="breakdown-item">
             <div class="bd-label">核心痛点</div>
@@ -1783,6 +1799,21 @@ def rebuild_dashboard(public=False) -> Path:
       `;
     }}
 
+    window.showBreakdown = (id) => {{
+      const v = byId[id];
+      if (!v) return;
+      document.getElementById("clipDialog").close();
+      document.querySelector('[data-tab="videos"]').click();
+      activeCat = "all";
+      document.getElementById("search-input").value = "";
+      document.getElementById("date-filter").value = v.batchDate;
+      document.getElementById("attr-filter").value = "all";
+      scriptView = "both";
+      renderCatPills();
+      window.selectVideo(id);
+      document.getElementById("video-detail-pane").scrollTop = 0;
+      document.querySelector(".video-card.selected")?.scrollIntoView({{block:"nearest"}});
+    }};
     window.selectVideo = (id) => {{
       selectedId = id;
       renderVideoList();
@@ -1986,6 +2017,16 @@ def rebuild_dashboard(public=False) -> Path:
     renderVideoList();
     renderInspirations();
     renderPrefs();
+    function openScriptLibrary() {{
+      if (!location.hash.startsWith('#scripts')) return;
+      document.querySelector('[data-tab="videos"]').click();
+      const date = location.hash.split('/')[1];
+      const filter = document.getElementById('date-filter');
+      filter.value = Array.from(filter.options).some(o=>o.value===date) ? date : 'all';
+      filter.dispatchEvent(new Event('change'));
+    }}
+    window.addEventListener('hashchange', openScriptLibrary);
+    openScriptLibrary();
   </script>
 </body>
 </html>"""
@@ -2006,5 +2047,7 @@ if __name__ == "__main__":
         if not args.public:
             parser.error("--details-from requires --public")
         from gallery import sync_public_details
+        from public_library import sync_library
+        sync_library(args.details_from)
         sync_public_details(args.details_from)
     rebuild_dashboard(public=args.public)

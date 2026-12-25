@@ -124,6 +124,13 @@ function draw(){
   '<p><a target="_blank" rel="noopener" href="'+safe(v.url)+'">查看 TikTok 原帖 ↗</a></p>'+
   '<strong>口播原文 · 自动转写</strong><p class="clip-script">'+safe(v.txt||'未识别到口播，可直接看画面演示')+'</p>'+
   (v.caption?'<strong>视频描述</strong><small class="clip-caption">'+safe(v.caption)+'</small>':'')+'</article>';
+ if (typeof byId !== 'undefined' && byId[v.id]) {
+   const jump=document.createElement('button');
+   jump.className='btn btn-primary';
+   jump.textContent='查看完整脚本拆解 →';
+   jump.onclick=()=>window.showBreakdown(v.id);
+   inner.querySelector('article h3').after(jump);
+ }
  dlg.showModal();dlg.scrollTop=0;
  };grid.append(b)
  }

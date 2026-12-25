@@ -4,6 +4,7 @@ from datetime import date
 from batch_archive import register,check_and_run_batch_archive
 from fastmoss_client import sync_enabled_categories
 from media_pipeline import process_pending_videos
+from script_batch import finish
 from rebuild_dashboard import rebuild_dashboard
 
 def run(batch):
@@ -17,6 +18,7 @@ def run(batch):
     stats=process_pending_videos(limit=350,batch=batch,whisper_model='small')
     print({k:v for k,v in stats.items() if k!='items'})
     print('Selected',register(batch))
+    finish(batch)
     rebuild_dashboard()
 
 if __name__=='__main__':
