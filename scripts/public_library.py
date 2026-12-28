@@ -1,5 +1,6 @@
 """Publish only reviewed script fields. Never copy databases or media."""
 import json
+from recipes import validate_recipes
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -17,7 +18,7 @@ def sync_library(html_path):
     html = html_path.read_text(encoding='utf8')
     rows, _ = json.JSONDecoder().raw_decode(html.split('const VIDEOS = ', 1)[1])
     approved = selected()
-    scripts = [{k: r[k] for k in FIELDS} for r in rows if r['id'] in approved]
+    scripts = [dict({k: r[k] for k in FIELDS}, **({'recipes':r['recipes']} if r.get('recipes') else {})) for r in rows if r['id'] in approved]
     validate(scripts, approved)
     LIBRARY.write_text(json.dumps(scripts, ensure_ascii=False, indent=2)+'\n', encoding='utf8')
 
@@ -26,7 +27,8 @@ def validate(rows, approved):
     if len(rows) != len(approved) or {r['id']:r['seenDate'] for r in rows} != approved:
         raise ValueError('Selected video IDs or ranking dates differ from script library')
     for r in rows:
-        if set(r) != set(FIELDS) or not r['id'].isdigit():
+        validate_recipes(r.get('recipes', {}))
+        if set(r) - {'recipes'} != set(FIELDS) or not r['id'].isdigit():
             raise ValueError('Unexpected script fields or invalid ID')
         if not all(r[k] for k in 'zh hookType hook reason pain selling cta rhythm visual formula'.split()):
             raise ValueError('Missing script analysis: '+r['id'])

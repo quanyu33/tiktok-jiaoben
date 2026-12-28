@@ -18,78 +18,10 @@ def to_bjt_date(iso_ts: str | None, fallback: str = "") -> str:
         return str(iso_ts)[:10]
 
 
-def classify_codes(hook_type: str, selling: str, rhythm: str, cta: str) -> dict:
-    ht = (hook_type or "").lower()
-    sp = (selling or "").lower()
-    rh = (rhythm or "").lower()
-    ct = (cta or "").lower()
-
-    h_codes = []
-    if any(k in ht for k in ["送礼", "难挑礼物", "gift"]):
-        h_codes.append("H1")
-    if any(k in ht for k in ["汉堡", "错觉", "外观反转", "burger"]):
-        h_codes.append("H2")
-    if any(k in ht for k in ["猎奇", "行业秘密", "师傅", "secret", "trick"]):
-        h_codes.append("H3")
-    if any(k in ht for k in ["气球", "阶梯降价", "同理心"]):
-        h_codes.append("H4")
-    if any(k in ht for k in ["职业", "权威", "司机", "driver"]):
-        h_codes.append("H5")
-    if any(k in ht for k in ["情景剧", "对话", "skit"]):
-        h_codes.append("H6")
-    if any(k in ht for k in ["逼单", "委屈", "降价不买"]):
-        h_codes.append("H7")
-    if any(k in ht for k in ["反推销", "划走", "scroll"]):
-        h_codes.append("H8")
-    if not h_codes:
-        h_codes.append("H9")
-
-    s_code = "S1"
-    if any(k in sp for k in ["1980", "年代", "三代", "演进"]):
-        s_code = "S3"
-    elif any(k in sp for k in ["旧品", "旧款", "踩雷", "残胶", "对比"]):
-        s_code = "S4"
-    elif any(k in sp for k in ["极端", "刹车盘", "实拍", "水下", "钓", "承重", "暴击", "视觉证明"]):
-        s_code = "S2"
-    elif any(k in sp for k in ["吐槽", "套装", "家人"]):
-        s_code = "S6"
-    elif any(k in sp for k in ["因为", "结果"]):
-        s_code = "S5"
-
-    r_code = "R1"
-    if any(k in rh for k in ["猎奇", "打脸", "快切"]):
-        r_code = "R2"
-    elif any(k in rh for k in ["阶梯", "落差", "气球"]):
-        r_code = "R3"
-    elif any(k in rh for k in ["冲突", "暴击", "从众"]):
-        r_code = "R4"
-    elif any(k in rh for k in ["拌嘴", "情景", "幽默", "对话"]):
-        r_code = "R5"
-
-    c_codes = []
-    if any(k in ct for k in ["christmas", "圣诞", "节日", "surprise", "gift"]):
-        c_codes.append("C1")
-    if any(k in ct for k in ["50%", "half price", "free shipping", "link is below", "半价"]):
-        c_codes.append("C2")
-    if any(k in ct for k in ["orange shopping cart", "小黄车", "cart"]):
-        c_codes.append("C3")
-    if any(k in ct for k in ["smart people", "聪明人", "order button"]):
-        c_codes.append("C4")
-    if any(k in ct for k in ["regret", "fast", "快", "后悔", "错过", "deal ends"]):
-        c_codes.append("C5")
-    if not c_codes:
-        c_codes.append("C6")
-
-    return {
-        "h": "+".join(h_codes[:2]),
-        "s": s_code,
-        "r": r_code,
-        "c": "+".join(c_codes[:2]),
-    }
-
-
 def rebuild_dashboard(public=False) -> Path:
+    from recipes import read_recipes, build
     conn = get_conn()
+    reviews = read_recipes(conn)
     rows = conn.execute(
         """
         SELECT v.video_id, v.category_name, COALESCE(p.title, '') AS title,
@@ -131,12 +63,6 @@ def rebuild_dashboard(public=False) -> Path:
         batch_date = seen_date or entered
         if batch_date:
             batch_counts[batch_date] = batch_counts.get(batch_date, 0) + 1
-        codes = classify_codes(
-            r["hook_type"],
-            r["selling_point_presentation"],
-            r["emotion_rhythm"],
-            r["cta_phrase"],
-        )
         videos_js.append(
             {
                 "id": r["video_id"],
@@ -163,10 +89,7 @@ def rebuild_dashboard(public=False) -> Path:
                 "formula": r["reusable_structure"] or "",
                 "zh": r["raw_transcript_zh"] or "",
                 "en": r["raw_transcript"] or "",
-                "hCode": codes["h"],
-                "sCode": codes["s"],
-                "rCode": codes["r"],
-                "cCode": codes["c"],
+                **({"recipes": reviews[r["video_id"]]} if r["video_id"] in reviews else {}),
             }
         )
 
@@ -199,6 +122,7 @@ def rebuild_dashboard(public=False) -> Path:
     new_count, new_gallery = gallery(public=public)
     from script_batch import verify_gallery
     verify_gallery(new_gallery, videos_js)
+    recipes_json = json.dumps(build(videos_js), ensure_ascii=False)
     videos_json = json.dumps(videos_js, ensure_ascii=False).replace('<', r'\u003c')
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -1158,13 +1082,13 @@ def rebuild_dashboard(public=False) -> Path:
     }}
 
     .recipe-tools, .recipe-foot {{ display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:20px }}
-    #recipe-themes[hidden] {{ display:none }}
-    #recipe-themes .btn {{ padding:5px 10px; font-size:12px; border-radius:16px }}
-    #recipe-themes [aria-pressed="true"] {{ color:var(--accent); background:var(--accent-soft); border-color:var(--accent) }}
     .recipe-tools input {{ flex:1 1 240px; padding:0 12px; min-width:0 }}
     .recipe-foot {{ margin:auto 0 0; padding-top:10px; border-top:1px solid var(--border); justify-content:space-between; color:var(--ink-muted); font-size:12px }}
+    .recipe-foot .copy-example {{ color:var(--ink); font-weight:600 }}
     .recipe-link {{ background:none; border:0; font:inherit; color:var(--accent); cursor:pointer; padding:4px }}
-    .recipe-more {{ display:block; margin:12px auto }}
+    .insp-card .insp-tip {{ margin-bottom:14px; line-height:1.6 }}
+    .insp-card .insp-ex {{ font-size:14px; line-height:1.75 }}
+    .insp-card .insp-name {{ color:var(--accent) }}
     .insp-grid .insp-card {{ display:flex; flex-direction:column; overflow-wrap:anywhere; min-width:0 }}
     .insp-card .insp-name {{ margin-bottom:8px; line-height:1.55 }}
     .insp-card .insp-check {{ padding:0; cursor:pointer; background:transparent }}
@@ -1559,10 +1483,9 @@ def rebuild_dashboard(public=False) -> Path:
           <option value="">全部环节</option><option value="hook">开头</option><option value="selling">卖点</option><option value="rhythm">节奏</option><option value="cta">收尾</option>
         </select>
         <select id="recipe-mode" class="control-select" aria-label="配方来源">
-          <option value="all">全部类型</option><option value="new">本批新增</option><option value="classic">原版配方</option>
+          <option value="all">全部类型</option><option value="new">本批用到</option><option value="classic">经典手法</option>
         </select>
       </div>
-      <div id="recipe-themes" class="recipe-tools" aria-label="常见手法"></div>
       <div id="inspiration-sections"></div>
     </section>
 
@@ -1671,7 +1594,7 @@ def rebuild_dashboard(public=False) -> Path:
         if (attr !== "all" && v.attr !== attr) return false;
         if (q) {{
           const hay = `${{v.title}} ${{v.hookType}} ${{v.hCode}} ${{v.sCode}} ${{v.rCode}} ${{v.cCode}} ${{v.zh}} ${{v.en}} ${{v.formula}} ${{v.cat}} ${{v.archive}} ${{v.batchDate}} ${{v.seenDate}}`.toLowerCase();
-          const codes = [v.hCode,v.sCode,v.rCode,v.cCode,...Object.values(v.recipeCodes||{{}})].join("+").toLowerCase().split("+");
+          const codes = [v.hCode,v.sCode,v.rCode,v.cCode].join("+").toLowerCase().split("+");
           if (/^[hsrc][0-9]+$/.test(q) ? !codes.includes(q) : !hay.includes(q)) return false;
         }}
         return true;
@@ -1722,12 +1645,12 @@ def rebuild_dashboard(public=False) -> Path:
               <div class="sales-tag">${{v.sales.toLocaleString()}}<span>单</span></div>
             </div>
             <h3 class="card-title">${{esc(v.title)}}</h3>
-            <div class="card-hook"><span class="badge badge-code" style="margin-right:6px;">${{esc(v.recipeCodes?.hook || v.hCode)}}</span>${{esc(v.hookType)}}</div>
+            <div class="card-hook"><span class="badge badge-code" style="margin-right:6px;">${{esc(v.hCode)}}</span>${{esc(v.hookType)}}</div>
             ${{v.zh ? `<div class="card-opening">${{esc(v.zh)}}</div>` : ''}}
             <div class="card-foot mono">
               <span>播放 ${{fmtNum(v.plays)}}</span>
               <span>时长 ${{v.dur}}s</span>
-              <span class="codes-mini">${{esc(v.recipeCodes?.selling || v.sCode)}} · ${{esc(v.recipeCodes?.rhythm || v.rCode)}} · ${{esc(v.recipeCodes?.cta || v.cCode)}}</span>
+              <span class="codes-mini">${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
             </div>
           </div>
         `;
@@ -1748,7 +1671,7 @@ def rebuild_dashboard(public=False) -> Path:
               ${{isNew ? `<span class="badge badge-code">最新榜单 · ${{esc(v.batchDate)}}</span>` : (v.batchDate ? `<span class="badge badge-cat mono">榜单 ${{esc(v.batchDate)}}</span>` : '')}}
               <span class="badge badge-cat">${{esc(v.cat)}}</span>
               <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
-              <span class="badge badge-code">${{esc(Object.values(v.recipeCodes||{{}}).join(" · "))}}</span>
+              <span class="badge badge-code">${{esc([v.hCode,v.sCode,v.rCode,v.cCode].filter(Boolean).join(" · "))}}</span>
             </div>
             <h2 class="detail-title">${{esc(v.title)}}</h2>
             <div class="detail-meta mono">
@@ -1806,7 +1729,7 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.reason)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">开场钩子 <span class="badge badge-code">${{esc(v.recipeCodes?.hook || v.hCode)}}</span></div>
+            <div class="bd-label">开场钩子 <span class="badge badge-code">${{esc(v.hCode)}}</span></div>
             <div class="bd-val">${{esc(v.hookType)}}<p style="margin-top:6px;overflow-wrap:anywhere">${{esc(v.hook)}}</p></div>
           </div>
           <div class="breakdown-item">
@@ -1814,11 +1737,11 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.pain)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">卖点呈现方式 <span class="badge badge-code">${{esc(v.recipeCodes?.selling || v.sCode)}}</span></div>
+            <div class="bd-label">卖点呈现方式 <span class="badge badge-code">${{esc(v.sCode)}}</span></div>
             <div class="bd-val">${{esc(v.selling)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">情绪节奏 <span class="badge badge-code">${{esc(v.recipeCodes?.rhythm || v.rCode)}}</span></div>
+            <div class="bd-label">情绪节奏 <span class="badge badge-code">${{esc(v.rCode)}}</span></div>
             <div class="bd-val">${{esc(v.rhythm)}}</div>
           </div>
           <div class="breakdown-item full">
@@ -1826,7 +1749,7 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.visual)}}</div>
           </div>
           <div class="breakdown-item full">
-            <div class="bd-label">CTA 引导话术 <span class="badge badge-code">${{esc(v.recipeCodes?.cta || v.cCode)}}</span></div>
+            <div class="bd-label">CTA 引导话术 <span class="badge badge-code">${{esc(v.cCode)}}</span></div>
             <div class="bd-val cta-mono">${{esc(v.cta)}}</div>
           </div>
         </div>
@@ -1867,126 +1790,22 @@ def rebuild_dashboard(public=False) -> Path:
     }};
 
     // Tab 2: Inspirations
-    const INSPIRATIONS = [
-      {{
-        key: "hook", title: "一、前 3 秒 Hook 类型", desc: "按入库爆款归类，点击勾选组合",
-        items: [
-          {{ code: "H1", name: "泛人群送礼痛点提问", example: "“你身边有没有那种特别难挑礼物的男生或亲友？”", tip: "只限性别不限垂类，拿最大送礼流量池" }},
-          {{ code: "H2", name: "低价生活锚点 + 外观错觉反转", example: "“花一个汉堡的钱搞定礼物。这看起来像充电线/魔方，其实是……”", tip: "日常小额锚定低价+外观反差抓好奇心" }},
-          {{ code: "H3", name: "猎奇视觉钩子 + 行业秘密话术", example: "“修车师傅/工程师永远不会告诉你的小窍门，看完你就懂了。”", tip: "配强反常识前3秒画面，极高停留率" }},
-          {{ code: "H4", name: "扎气球 / 阶梯降价同理心逼单", example: "“之前30刀你没买我理解，降到20刀没买我也理解，但现在清仓价！”", tip: "先替用户找理由消除防备，再制造价格落差" }},
-          {{ code: "H5", name: "权威建议 + 高频职业痛点直切", example: "“不管你有多少钱都建议每位司机备一个，跑送货简直是救星。”", tip: "借高频职业人群建立一秒信任" }},
-          {{ code: "H6", name: "2人真实生活冲突情景剧", example: "“帮我拿一下扳手！干嘛不放这儿？放这儿会滑掉下来啊！”", tip: "0广告感，26秒日常拌嘴引入痛点" }},
-          {{ code: "H7", name: "情绪化商家 3 步清仓逼单", example: "“我都降价了你还没买，给了包邮你还嫌贵，那现在5折包邮呢！”", tip: "委屈反问式强互动，配合满排现货拉捡漏欲" }},
-          {{ code: "H8", name: "反推销高价假设反转", example: "“如果这东西卖20美元我肯定划走，但现在……”", tip: "站到用户一边破防备，再反转推产品" }},
-          {{ code: "H9", name: "直切生活痛点 / 强对比演示开场", example: "直接拍痛点翻车现场或一秒前后对比效果", tip: "适合家居/厨房/家电/清洁等强视觉效果品" }}
-        ]
-      }},
-      {{
-        key: "selling", title: "二、卖点呈现方式", desc: "拒绝念说明书，让观众一秒听懂好用在哪",
-        items: [
-          {{ code: "S1", name: "自用复购背书 + 生活场景穷举", example: "“家里已经有一个天天用，这次又买一个。平时喜欢A/B/C一定会常用。”", tip: "打消品质顾虑与吃灰顾虑" }},
-          {{ code: "S2", name: "极端视觉证明（一秒看懂硬实力）", example: "垂直车门吸刹车盘；水下/深孔实拍钓出真螺丝", tip: "比口播念10遍参数管用100倍" }},
-          {{ code: "S3", name: "1980 → 2000 → 2026 三代演进对比", example: "老款痛点 → 过渡款痛点 → 新款一次解决双痛点", tip: "自带时代升级降维打击感" }},
-          {{ code: "S4", name: "暴击 3 类旧品踩雷痛点对比", example: "旧款1坏叶片、旧款2挡视线、旧款3留恶心残胶", tip: "痛打劣质旧方案，顺理成章换代" }},
-          {{ code: "S5", name: "先抛痛点解放结果 + “因为…”带出结构", example: "“充气针也不会弄丢，因为它在机身里自带了气针收纳仓。”", tip: "泉亲测最顺滑的素人口语顺序" }},
-          {{ code: "S6", name: "家人吐槽太贵 → 自然反转套装大促", example: "“肯定贵死了吧！单买贵，但我抢了多件套大促！”", tip: "幽默化解价格敏感，拉高客单价" }}
-        ]
-      }},
-      {{
-        key: "rhythm", title: "三、情绪节奏", desc: "控制 25–60 秒起承转合与听觉爽感",
-        items: [
-          {{ code: "R1", name: "轻松共鸣 → 干脆实用爽感 → 温暖促单", example: "前3秒温和发问 → 中段利落讲爽点 → 结尾温暖收尾", tip: "最稳常青节奏" }},
-          {{ code: "R2", name: "0-3s强猎奇抓人 → 快节奏实拍打脸 → 收割", example: "强反差硬控 → 高频多场景快切 → 直推小黄车", tip: "完播率极高，适合工具/汽配/家电" }},
-          {{ code: "R3", name: "阶梯降价制造落差 → 高能实拍 → 限时抢购", example: "先拉满捡漏冲动 → 再用实拍证明值回票价", tip: "大促清仓转化爆发力强" }},
-          {{ code: "R4", name: "强势观点/冲突开场 → 痛点暴击 → 从众催单", example: "强观点抓人 → 吐槽旧品 → 解压演示 → 聪明人都买了", tip: "红海刚需品抢占替换需求" }},
-          {{ code: "R5", name: "26秒生活拌嘴幽默反转 → 顺手安利送亲戚", example: "短平快双人对话，笑点刚落就出产品", tip: "极易触发自然流评论区互动" }}
-        ]
-      }},
-      {{
-        key: "cta", title: "四、CTA 引导话术", desc: "最后 5 秒临门一脚转化下单",
-        items: [
-          {{ code: "C1", name: "节日倒计时 + 趁打折送惊喜", example: "仅在有明确节日时使用", tip: "送礼季/父亲节/生日万能收尾" }},
-          {{ code: "C2", name: "折扣包邮 + 活动结束前点下方链接", example: "仅在有明确促销时使用", tip: "直接干脆的促销收尾" }},
-          {{ code: "C3", name: "价值对比 + 直指橙色小黄车", example: "“看到左下角那个橙色小黄车一定要点进去看看”", tip: "明确视觉动作指令，无大促也能用" }},
-          {{ code: "C4", name: "聪明人早就点下单了（从众催单）", example: "“Smart people have already hit that order button.”", tip: "轻挑衅从众心理，不依赖具体折扣" }},
-          {{ code: "C5", name: "卖得超快 / 怕错过后悔式紧迫感", example: "“卖得太快了，链接放左下角了趁有货赶紧看。”", tip: "轻催单，自然口播通用" }},
-          {{ code: "C6", name: "通用实用收尾（无促销纯种草）", example: "“真的省心太多，有需要的点左下角直接看。”", tip: "日常非大促期默认安全收尾" }}
-        ]
-      }}
-    ];
-
-    // The source of truth is the final merged script library, including historical rows.
-    const fields = {{hook:"hCode", selling:"sCode", rhythm:"rCode", cta:"cCode"}};
-    const ordered = [...VIDEOS].sort((a,b) => (a.batchDate||"").localeCompare(b.batchDate||"") || a.id.localeCompare(b.id));
-    const clean = value => String(value||"").trim().replace(/\\s+/g," ");
-    const brief = (text,n) => text.length>n ? text.slice(0,n)+"…" : text;
-    function recipeName(v,key) {{
-      const text = clean(key==="hook" ? v.hookType : v[key]);
-      if (!text) return "";
-      // Optional explicit labels in free-text analysis fields can introduce any new type.
-      const label = text.match(/^【([^】]+)】/);
-      if (label && key!=="hook") return clean(label[1]);
-      if (key==="selling") return text.split(/[。；]/)[0] || text;
-      if (key!=="cta") return text;
-      if (/未识别到明确的口头购买引导/.test(text)) return "画面收尾 · 无明确口头引导";
-      if (/^(收尾原文|引导与收尾原文)/.test(text) || /^[a-záéíóú¿¡]/i.test(text)) {{
-        const beats = clean(v.rhythm).split(/→|->|⇒/).map(clean).filter(Boolean);
-        if (beats.length>1) return beats.at(-1);
-      }}
-      return text.split(/[。；]/)[0] || text;
-    }}
+    const INSPIRATIONS = {recipes_json};
     for (const section of INSPIRATIONS) {{
-      const key = section.key, field = fields[key];
-      const prefix = field[0].toUpperCase();
-      const types = new Map();
-      section.classics = section.items;
-      for (const it of section.classics) {{
-        it.rows = VIDEOS.filter(v=>v[field]?.split("+").includes(it.code));
-        it.classic = true;
+      for (const it of section.items) {{
+        const field = it.code[0].toLowerCase()+"Code";
+        it.rows = VIDEOS.filter(v=>v[field]===it.code)
+          .sort((a,b)=>b.batchDate.localeCompare(a.batchDate)||b.sales-a.sales);
+        it.recent = it.rows.some(v=>v.batchDate===LATEST_BATCH);
+        it.prompt = it.name+" "+it.example+" "+it.tip;
       }}
-      for (const v of ordered) {{
-        const name = recipeName(v,key);
-        if (!name) continue;
-        const token = name.normalize("NFKC").toLowerCase().replace(/\\s*([+→])\\s*/g,"$1");
-        if (!types.has(token)) types.set(token,{{name, code:prefix+(section.classics.length+types.size+1),rows:[]}});
-        const it = types.get(token);
-        it.rows.push(v);
-        (v.recipeCodes ??= {{}})[key] = it.code;
-      }}
-      section.dynamic = [...types.values()];
-      for (const it of section.dynamic) {{
-        it.rows.sort((a,b)=> (b.batchDate||"").localeCompare(a.batchDate||"") || b.sales-a.sales);
-        const v = it.rows[0];
-        it.first = it.rows.at(-1).batchDate;
-        it.example = clean(v[key])===it.name ? v.formula : v[key];
-        it.prompt = key==="cta" ? it.name+"（参考收尾 "+v.cta+"）" : it.name;
-      }}
-      section.dynamic.sort((a,b)=>(b.first||"").localeCompare(a.first||"") || b.rows.length-a.rows.length || b.rows[0].sales-a.rows[0].sales);
-      section.items = [...section.dynamic,...section.classics];
     }}
     const recipeSearch = document.getElementById("recipe-search");
     const recipeMode = document.getElementById("recipe-mode");
     const recipeGroup = document.getElementById("recipe-group");
-    // Shortcuts only. The complete catalogue is always built from the rows above.
-    const techniques = "反转 反问 对比 开箱 悬念 避坑 实测 送礼 降价 对话 演示 吐槽 揭晓 误会 挑战 自检 复购 试用 特写 拆箱 揭秘 求助 夸张 叫停 提问 冲突 猎奇 双关".split(" ");
-    let technique = "";
-    function filterTechnique(word) {{
-      technique = technique===word ? "" : word;
-      resetRecipes();
-    }}
-    const limits = {{}};
-    function resetRecipes() {{
-      for (const section of INSPIRATIONS) limits[section.key]=6;
-      renderInspirations();
-    }}
-    recipeSearch.addEventListener("input",()=>{{ technique=""; resetRecipes(); }});
-    recipeGroup.addEventListener("change",()=>{{ technique=""; resetRecipes(); }});
-    recipeMode.addEventListener("change",()=>{{ technique=""; resetRecipes(); }});
-    function expandRecipes(key) {{
-      limits[key] = (limits[key]||6)+18;
-      renderInspirations();
-    }}
+    recipeSearch.addEventListener("input",renderInspirations);
+    recipeGroup.addEventListener("change",renderInspirations);
+    recipeMode.addEventListener("change",renderInspirations);
     function recipeSource(code) {{
       document.querySelector('[data-tab="videos"]').click();
       activeCat = "all";
@@ -2035,35 +1854,27 @@ def rebuild_dashboard(public=False) -> Path:
     function renderInspirations() {{
       const previewEl = document.getElementById("combo-preview");
       if (selectedCodes.size === 0) {{
-        previewEl.innerHTML = `<span style="font-size:12px;color:var(--ink-muted);">点击下方卡片勾选 H / S / R / C 模块，即可一键生成带货脚本指令</span>`;
+        previewEl.innerHTML = `<span style="font-size:12px;color:var(--ink-muted);">从开头、卖点、节奏、收尾中选取手法，组合成一条创作指令</span>`;
       }} else {{
         previewEl.innerHTML = [...selectedCodes].map(code => {{
           const it = itemByCode[code];
-          return `<span class="combo-chip" onclick="toggleInspiration('${{code}}')">${{code}} · ${{esc(brief(it?.name || '',22))}} ×</span>`;
+          return `<span class="combo-chip" onclick="toggleInspiration('${{code}}')">${{code}} · ${{esc(it?.name || '')}} ×</span>`;
         }}).join("");
       }}
 
       const q = recipeSearch.value.trim().toLowerCase();
       const mode = recipeMode.value;
-      const names = INSPIRATIONS.filter(s=>!recipeGroup.value||s.key===recipeGroup.value)
-        .flatMap(s=>s.dynamic.filter(it=>mode!=="new"||it.first===LATEST_BATCH).map(it=>it.name));
-      const common = techniques.map(word=>[word,names.filter(name=>name.includes(word)).length])
-        .filter(pair=>pair[1]).sort((a,b)=>b[1]-a[1]).slice(0,8);
-      const themes = document.getElementById("recipe-themes");
-      themes.hidden = mode==="classic" || !common.length;
-      themes.innerHTML = common.map(([word,n])=>`<button class="btn" aria-pressed="${{word===technique}}" onclick="filterTechnique('${{word}}')">${{word}} · ${{n}}</button>`).join("");
       document.getElementById("inspiration-sections").innerHTML = INSPIRATIONS.map(sec => {{
         if (recipeGroup.value && recipeGroup.value!==sec.key) return "";
-        const items = (mode==="classic"?sec.classics:sec.dynamic).filter(it=>
-          (!technique || it.name.includes(technique)) &&
-          (mode!=="new" || it.first===LATEST_BATCH) &&
-          (!q || (/^[hsrc][0-9]+$/.test(q) ? it.code.toLowerCase()===q : it.name.toLowerCase().includes(q) ||
-            it.rows.some(v=>[v.cat,v.title,v.batchDate,v[sec.key],v.formula].join(" ").toLowerCase().includes(q)))));
+        const items = sec.items.filter(it=>
+          (mode!=="classic" || it.classic) && (mode!=="new" || it.recent) &&
+          (!q || (/^[hsrc][0-9]+$/.test(q) ? it.code.toLowerCase()===q : it.prompt.includes(q) ||
+            it.rows.some(v=>[v.cat,v.title,v.batchDate].join(" ").toLowerCase().includes(q)))));
         if (!items.length) return "";
-        const limit = mode==="classic" ? items.length : limits[sec.key]||6;
+
         return `<div class="insp-section">
-          <div class="insp-head"><h2>${{sec.title}} · ${{items.length}}</h2><span>${{mode==="classic"?"原版配方":"创意变体 · 按首次入库日期排序"}}</span></div>
-          <div class="insp-grid">${{items.slice(0,limit).map(it=>{{
+          <div class="insp-head"><h2>${{sec.title}} · ${{items.length}}</h2><span>${{mode==="classic"?"经典手法":"点击卡片加入组合"}}</span></div>
+          <div class="insp-grid">${{items.map(it=>{{
             const checked = selectedCodes.has(it.code);
             const v=it.rows[0];
             const sales=it.rows.reduce((n,r)=>n+r.sales,0);
@@ -2071,15 +1882,14 @@ def rebuild_dashboard(public=False) -> Path:
               <div class="insp-top"><div class="insp-name-wrap">
                 <button type="button" class="insp-check" aria-label="选择 ${{it.code}}" aria-pressed="${{checked}}">${{checked?"✓":""}}</button>
                 <span class="badge badge-code">${{it.code}}</span>
-                ${{it.first && it.first===LATEST_BATCH?'<span class="badge badge-code">新</span>':""}}
-              </div><span class="insp-stat">${{it.rows.length}} 条 · ${{sales.toLocaleString()}} 单</span></div>
+                ${{it.recent?'<span class="badge badge-code">本批</span>':""}}
+              </div><span class="insp-stat">${{it.rows.length}} 条 · 关联销量 ${{sales.toLocaleString()}}</span></div>
               <div class="insp-name">${{esc(it.name)}}</div>
               <div class="insp-ex">${{esc(it.example)}}</div>
               ${{it.tip?`<div class="insp-tip">${{esc(it.tip)}}</div>`:""}}
-              ${{v?`<div class="recipe-foot"><span>${{esc(v.cat)}} · ${{esc(v.batchDate)}}</span><button class="recipe-link" onclick="event.stopPropagation();recipeSource('${{it.code}}')">查看脚本 ↗</button></div>`:""}}
+              ${{v?`<div class="recipe-foot"><button class="recipe-link copy-example" onclick="event.stopPropagation();copyText(itemByCode['${{it.code}}'].example,'已复制示例')">复制示例</button><button class="recipe-link" onclick="event.stopPropagation();recipeSource('${{it.code}}')">查看脚本 ↗</button></div>`:""}}
             </div>`;
           }}).join("")}}</div>
-          ${{items.length>limit?`<button class="btn recipe-more" onclick="expandRecipes('${{sec.key}}')">展开更多 · 还有 ${{items.length-limit}} 项</button>`:""}}
         </div>`;
       }}).join("") || '<div class="empty-state">没有匹配的配方，试试其他关键词或切换到全部类型。</div>';
     }}

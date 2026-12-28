@@ -1,10 +1,16 @@
-"""Review queue and transactional import for one US ranking date. No network calls."""
+"""Review queue and transactional import for one US ranking date. No network calls.
+
+拆解时先对照 recipes.txt，已有手法复用，仅在发现新机制时填写 recipes。
+例如 {"H":{"name":"闭眼盲测","example":"闭眼猜猜哪边是旧的？","tip":"揭晓时再转身。"}}
+H/S/R/C 分别对应开头、卖点、节奏、收尾。同名复用，商品、颜色和台词变化不单列。
+"""
 import json
 import sys
 from pathlib import Path
 from datetime import datetime, timezone, date
 from db import BASE_DIR, get_conn
 from gallery import select_batch
+from recipes import store_recipes
 
 FIELDS = ('attr','reason','hookType','hook','pain','selling','cta','rhythm','visual','formula')
 COLUMNS = ('attribution','attribution_reason','hook_type','hook_content','core_pain_point',
@@ -53,7 +59,7 @@ def finish(batch, source=None):
 
         todo = missing()
         if todo and not source.exists():
-            queue.write_text(json.dumps([dict(r, **dict.fromkeys(('zh', *FIELDS), ''))
+            queue.write_text(json.dumps([dict(r, recipes={}, **dict.fromkeys(('zh', *FIELDS), ''))
                 for r in items if r['id'] in todo],ensure_ascii=False,indent=2),encoding='utf8')
             raise SystemExit(f'{batch} 尚未完成，{len(todo)} 条精选待拆解。填写 {queue} 后另存为 {source.name}，运行 python scripts/script_batch.py {batch}，无需重新采集。')
         if todo:
@@ -66,6 +72,7 @@ def finish(batch, source=None):
                 for vid in sorted(todo):
                     r = by_id[vid]
                     validate(r)
+                    store_recipes(db, vid, r.get("recipes", {}))
                     db.execute("""INSERT OR REPLACE INTO video_analyses
                         (video_id,attribution,attribution_reason,hook_type,hook_content,core_pain_point,
                          selling_point_presentation,cta_phrase,emotion_rhythm,visual_summary,reusable_structure,analyzed_at)
