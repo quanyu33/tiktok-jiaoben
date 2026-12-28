@@ -173,6 +173,11 @@ def rebuild_dashboard(public=False) -> Path:
     if public or Path(__file__).with_name("library.json").exists():
         from public_library import merge_library
         videos_js = merge_library(videos_js, public)
+        if public:
+            snapshot_path = Path(__file__).with_name("featured.json")
+            if snapshot_path.exists():
+                snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+                total_archived = snapshot.get("archivedCount", total_archived)
         cats = sorted({r['cat'] for r in videos_js})
         total_sales = sum(r['sales'] for r in videos_js)
         batch_counts = {}
