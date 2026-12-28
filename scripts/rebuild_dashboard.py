@@ -1157,6 +1157,24 @@ def rebuild_dashboard(public=False) -> Path:
       color: #ffffff;
     }}
 
+    .recipe-tools, .recipe-foot {{ display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:20px }}
+    #recipe-themes[hidden] {{ display:none }}
+    #recipe-themes .btn {{ padding:5px 10px; font-size:12px; border-radius:16px }}
+    #recipe-themes [aria-pressed="true"] {{ color:var(--accent); background:var(--accent-soft); border-color:var(--accent) }}
+    .recipe-tools input {{ flex:1 1 240px; padding:0 12px; min-width:0 }}
+    .recipe-foot {{ margin:auto 0 0; padding-top:10px; border-top:1px solid var(--border); justify-content:space-between; color:var(--ink-muted); font-size:12px }}
+    .recipe-link {{ background:none; border:0; font:inherit; color:var(--accent); cursor:pointer; padding:4px }}
+    .recipe-more {{ display:block; margin:12px auto }}
+    .insp-grid .insp-card {{ display:flex; flex-direction:column; overflow-wrap:anywhere; min-width:0 }}
+    .insp-card .insp-name {{ margin-bottom:8px; line-height:1.55 }}
+    .insp-card .insp-check {{ padding:0; cursor:pointer; background:transparent }}
+    .insp-card .insp-ex {{ margin-bottom:14px }}
+    .combo-chip {{ max-width:100%; overflow-wrap:anywhere }}
+    @media(max-width:640px) {{
+      #tab-inspirations .composer-dock {{ position:static; padding:12px }}
+      #tab-inspirations .composer-info {{ min-width:0; flex-basis:100% }}
+      #tab-inspirations .insp-grid {{ grid-template-columns:minmax(0,1fr) }}
+    }}
     .insp-section {{
       margin-bottom: 24px;
     }}
@@ -1535,6 +1553,16 @@ def rebuild_dashboard(public=False) -> Path:
           <button onclick="copyComboPrompt()" class="btn btn-primary">一键复制创作指令</button>
         </div>
       </div>
+      <div class="recipe-tools">
+        <input id="recipe-search" class="search-input" type="search" placeholder="搜类型、商品、编号或日期" aria-label="搜索配方"/>
+        <select id="recipe-group" class="control-select" aria-label="配方环节">
+          <option value="">全部环节</option><option value="hook">开头</option><option value="selling">卖点</option><option value="rhythm">节奏</option><option value="cta">收尾</option>
+        </select>
+        <select id="recipe-mode" class="control-select" aria-label="配方来源">
+          <option value="all">全部类型</option><option value="new">本批新增</option><option value="classic">原版配方</option>
+        </select>
+      </div>
+      <div id="recipe-themes" class="recipe-tools" aria-label="常见手法"></div>
       <div id="inspiration-sections"></div>
     </section>
 
@@ -1643,7 +1671,8 @@ def rebuild_dashboard(public=False) -> Path:
         if (attr !== "all" && v.attr !== attr) return false;
         if (q) {{
           const hay = `${{v.title}} ${{v.hookType}} ${{v.hCode}} ${{v.sCode}} ${{v.rCode}} ${{v.cCode}} ${{v.zh}} ${{v.en}} ${{v.formula}} ${{v.cat}} ${{v.archive}} ${{v.batchDate}} ${{v.seenDate}}`.toLowerCase();
-          if (!hay.includes(q)) return false;
+          const codes = [v.hCode,v.sCode,v.rCode,v.cCode,...Object.values(v.recipeCodes||{{}})].join("+").toLowerCase().split("+");
+          if (/^[hsrc][0-9]+$/.test(q) ? !codes.includes(q) : !hay.includes(q)) return false;
         }}
         return true;
       }});
@@ -1693,12 +1722,12 @@ def rebuild_dashboard(public=False) -> Path:
               <div class="sales-tag">${{v.sales.toLocaleString()}}<span>单</span></div>
             </div>
             <h3 class="card-title">${{esc(v.title)}}</h3>
-            <div class="card-hook"><span class="badge badge-code" style="margin-right:6px;">${{esc(v.hCode)}}</span>${{esc(v.hookType)}}</div>
+            <div class="card-hook"><span class="badge badge-code" style="margin-right:6px;">${{esc(v.recipeCodes?.hook || v.hCode)}}</span>${{esc(v.hookType)}}</div>
             ${{v.zh ? `<div class="card-opening">${{esc(v.zh)}}</div>` : ''}}
             <div class="card-foot mono">
               <span>播放 ${{fmtNum(v.plays)}}</span>
               <span>时长 ${{v.dur}}s</span>
-              <span class="codes-mini">${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
+              <span class="codes-mini">${{esc(v.recipeCodes?.selling || v.sCode)}} · ${{esc(v.recipeCodes?.rhythm || v.rCode)}} · ${{esc(v.recipeCodes?.cta || v.cCode)}}</span>
             </div>
           </div>
         `;
@@ -1719,7 +1748,7 @@ def rebuild_dashboard(public=False) -> Path:
               ${{isNew ? `<span class="badge badge-code">最新榜单 · ${{esc(v.batchDate)}}</span>` : (v.batchDate ? `<span class="badge badge-cat mono">榜单 ${{esc(v.batchDate)}}</span>` : '')}}
               <span class="badge badge-cat">${{esc(v.cat)}}</span>
               <span class="badge ${{ATTR_CLASS[v.attr] || 'badge-bal'}}">${{ATTR_LABEL[v.attr] || v.attr}}</span>
-              <span class="badge badge-code">${{esc(v.hCode)}} · ${{esc(v.sCode)}} · ${{esc(v.rCode)}} · ${{esc(v.cCode)}}</span>
+              <span class="badge badge-code">${{esc(Object.values(v.recipeCodes||{{}}).join(" · "))}}</span>
             </div>
             <h2 class="detail-title">${{esc(v.title)}}</h2>
             <div class="detail-meta mono">
@@ -1777,7 +1806,7 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.reason)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">开场钩子 <span class="badge badge-code">${{esc(v.hCode)}}</span></div>
+            <div class="bd-label">开场钩子 <span class="badge badge-code">${{esc(v.recipeCodes?.hook || v.hCode)}}</span></div>
             <div class="bd-val">${{esc(v.hookType)}}<p style="margin-top:6px;overflow-wrap:anywhere">${{esc(v.hook)}}</p></div>
           </div>
           <div class="breakdown-item">
@@ -1785,11 +1814,11 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.pain)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">卖点呈现方式 <span class="badge badge-code">${{esc(v.sCode)}}</span></div>
+            <div class="bd-label">卖点呈现方式 <span class="badge badge-code">${{esc(v.recipeCodes?.selling || v.sCode)}}</span></div>
             <div class="bd-val">${{esc(v.selling)}}</div>
           </div>
           <div class="breakdown-item">
-            <div class="bd-label">情绪节奏 <span class="badge badge-code">${{esc(v.rCode)}}</span></div>
+            <div class="bd-label">情绪节奏 <span class="badge badge-code">${{esc(v.recipeCodes?.rhythm || v.rCode)}}</span></div>
             <div class="bd-val">${{esc(v.rhythm)}}</div>
           </div>
           <div class="breakdown-item full">
@@ -1797,7 +1826,7 @@ def rebuild_dashboard(public=False) -> Path:
             <div class="bd-val">${{esc(v.visual)}}</div>
           </div>
           <div class="breakdown-item full">
-            <div class="bd-label">CTA 引导话术 <span class="badge badge-code">${{esc(v.cCode)}}</span></div>
+            <div class="bd-label">CTA 引导话术 <span class="badge badge-code">${{esc(v.recipeCodes?.cta || v.cCode)}}</span></div>
             <div class="bd-val cta-mono">${{esc(v.cta)}}</div>
           </div>
         </div>
@@ -1887,6 +1916,90 @@ def rebuild_dashboard(public=False) -> Path:
       }}
     ];
 
+    // The source of truth is the final merged script library, including historical rows.
+    const fields = {{hook:"hCode", selling:"sCode", rhythm:"rCode", cta:"cCode"}};
+    const ordered = [...VIDEOS].sort((a,b) => (a.batchDate||"").localeCompare(b.batchDate||"") || a.id.localeCompare(b.id));
+    const clean = value => String(value||"").trim().replace(/\\s+/g," ");
+    const brief = (text,n) => text.length>n ? text.slice(0,n)+"…" : text;
+    function recipeName(v,key) {{
+      const text = clean(key==="hook" ? v.hookType : v[key]);
+      if (!text) return "";
+      // Optional explicit labels in free-text analysis fields can introduce any new type.
+      const label = text.match(/^【([^】]+)】/);
+      if (label && key!=="hook") return clean(label[1]);
+      if (key==="selling") return text.split(/[。；]/)[0] || text;
+      if (key!=="cta") return text;
+      if (/未识别到明确的口头购买引导/.test(text)) return "画面收尾 · 无明确口头引导";
+      if (/^(收尾原文|引导与收尾原文)/.test(text) || /^[a-záéíóú¿¡]/i.test(text)) {{
+        const beats = clean(v.rhythm).split(/→|->|⇒/).map(clean).filter(Boolean);
+        if (beats.length>1) return beats.at(-1);
+      }}
+      return text.split(/[。；]/)[0] || text;
+    }}
+    for (const section of INSPIRATIONS) {{
+      const key = section.key, field = fields[key];
+      const prefix = field[0].toUpperCase();
+      const types = new Map();
+      section.classics = section.items;
+      for (const it of section.classics) {{
+        it.rows = VIDEOS.filter(v=>v[field]?.split("+").includes(it.code));
+        it.classic = true;
+      }}
+      for (const v of ordered) {{
+        const name = recipeName(v,key);
+        if (!name) continue;
+        const token = name.normalize("NFKC").toLowerCase().replace(/\\s*([+→])\\s*/g,"$1");
+        if (!types.has(token)) types.set(token,{{name, code:prefix+(section.classics.length+types.size+1),rows:[]}});
+        const it = types.get(token);
+        it.rows.push(v);
+        (v.recipeCodes ??= {{}})[key] = it.code;
+      }}
+      section.dynamic = [...types.values()];
+      for (const it of section.dynamic) {{
+        it.rows.sort((a,b)=> (b.batchDate||"").localeCompare(a.batchDate||"") || b.sales-a.sales);
+        const v = it.rows[0];
+        it.first = it.rows.at(-1).batchDate;
+        it.example = clean(v[key])===it.name ? v.formula : v[key];
+        it.prompt = key==="cta" ? it.name+"（参考收尾 "+v.cta+"）" : it.name;
+      }}
+      section.dynamic.sort((a,b)=>(b.first||"").localeCompare(a.first||"") || b.rows.length-a.rows.length || b.rows[0].sales-a.rows[0].sales);
+      section.items = [...section.dynamic,...section.classics];
+    }}
+    const recipeSearch = document.getElementById("recipe-search");
+    const recipeMode = document.getElementById("recipe-mode");
+    const recipeGroup = document.getElementById("recipe-group");
+    // Shortcuts only. The complete catalogue is always built from the rows above.
+    const techniques = "反转 反问 对比 开箱 悬念 避坑 实测 送礼 降价 对话 演示 吐槽 揭晓 误会 挑战 自检 复购 试用 特写 拆箱 揭秘 求助 夸张 叫停 提问 冲突 猎奇 双关".split(" ");
+    let technique = "";
+    function filterTechnique(word) {{
+      technique = technique===word ? "" : word;
+      resetRecipes();
+    }}
+    const limits = {{}};
+    function resetRecipes() {{
+      for (const section of INSPIRATIONS) limits[section.key]=6;
+      renderInspirations();
+    }}
+    recipeSearch.addEventListener("input",()=>{{ technique=""; resetRecipes(); }});
+    recipeGroup.addEventListener("change",()=>{{ technique=""; resetRecipes(); }});
+    recipeMode.addEventListener("change",()=>{{ technique=""; resetRecipes(); }});
+    function expandRecipes(key) {{
+      limits[key] = (limits[key]||6)+18;
+      renderInspirations();
+    }}
+    function recipeSource(code) {{
+      document.querySelector('[data-tab="videos"]').click();
+      activeCat = "all";
+      document.getElementById("search-input").value = code;
+      document.getElementById("date-filter").value = "all";
+      document.getElementById("attr-filter").value = "all";
+      document.getElementById("hide-dups").checked = false;
+      scriptView = "both";
+      renderCatPills();
+      window.selectVideo(itemByCode[code].rows[0].id);
+      document.getElementById("video-detail-pane").scrollTop = 0;
+      document.querySelector(".video-card.selected")?.scrollIntoView({{block:"nearest"}});
+    }}
     const selectedCodes = new Set();
     const itemByCode = Object.fromEntries(INSPIRATIONS.flatMap(s => s.items.map(i => [i.code, i])));
 
@@ -1905,7 +2018,7 @@ def rebuild_dashboard(public=False) -> Path:
       const parts = [];
       INSPIRATIONS.forEach(sec => {{
         const picked = sec.items.filter(it => selectedCodes.has(it.code));
-        if (picked.length) parts.push(`${{sec.title.replace(/^[一二三四]、/, '')}}：${{picked.map(p => `[${{p.code}} ${{p.name}}]`).join(' + ')}}`);
+        if (picked.length) parts.push(`${{sec.title.replace(/^[一二三四]、/, '')}}：${{picked.map(p => `[${{p.code}} ${{p.prompt || p.name}}]`).join(' + ')}}`);
       }});
       return parts.join("；");
     }}
@@ -1919,14 +2032,6 @@ def rebuild_dashboard(public=False) -> Path:
       );
     }};
 
-    function countByCode(field, code) {{
-      let cnt = 0, sales = 0;
-      VIDEOS.forEach(v => {{
-        if ((v[field] || "").split("+").includes(code)) {{ cnt++; sales += v.sales; }}
-      }});
-      return cnt ? `${{cnt}}条 · ${{sales.toLocaleString()}}单` : "待扩充";
-    }}
-
     function renderInspirations() {{
       const previewEl = document.getElementById("combo-preview");
       if (selectedCodes.size === 0) {{
@@ -1934,41 +2039,50 @@ def rebuild_dashboard(public=False) -> Path:
       }} else {{
         previewEl.innerHTML = [...selectedCodes].map(code => {{
           const it = itemByCode[code];
-          return `<span class="combo-chip" onclick="toggleInspiration('${{code}}')">${{code}} · ${{esc(it?.name || '')}} ×</span>`;
+          return `<span class="combo-chip" onclick="toggleInspiration('${{code}}')">${{code}} · ${{esc(brief(it?.name || '',22))}} ×</span>`;
         }}).join("");
       }}
 
-      const fieldMap = {{ hook: "hCode", selling: "sCode", rhythm: "rCode", cta: "cCode" }};
-      document.getElementById("inspiration-sections").innerHTML = INSPIRATIONS.map(sec => `
-        <div class="insp-section">
-          <div class="insp-head">
-            <h2>${{sec.title}}</h2>
-            <span>${{sec.desc}}</span>
-          </div>
-          <div class="insp-grid">
-            ${{sec.items.map(it => {{
-              const checked = selectedCodes.has(it.code);
-              const stat = countByCode(fieldMap[sec.key], it.code);
-              return `
-                <div onclick="toggleInspiration('${{it.code}}')" class="insp-card ${{checked ? 'checked' : ''}}">
-                  <div class="insp-top">
-                    <div class="insp-name-wrap">
-                      <span class="insp-check">${{checked ? '✓' : ''}}</span>
-                      <span class="badge badge-code">${{it.code}}</span>
-                      <span class="insp-name">${{esc(it.name)}}</span>
-                    </div>
-                    <span class="insp-stat">${{stat}}</span>
-                  </div>
-                  <div class="insp-ex">${{esc(it.example)}}</div>
-                  <div class="insp-tip">适用：${{esc(it.tip)}}</div>
-                </div>
-              `;
-            }}).join("")}}
-          </div>
-        </div>
-      `).join("");
+      const q = recipeSearch.value.trim().toLowerCase();
+      const mode = recipeMode.value;
+      const names = INSPIRATIONS.filter(s=>!recipeGroup.value||s.key===recipeGroup.value)
+        .flatMap(s=>s.dynamic.filter(it=>mode!=="new"||it.first===LATEST_BATCH).map(it=>it.name));
+      const common = techniques.map(word=>[word,names.filter(name=>name.includes(word)).length])
+        .filter(pair=>pair[1]).sort((a,b)=>b[1]-a[1]).slice(0,8);
+      const themes = document.getElementById("recipe-themes");
+      themes.hidden = mode==="classic" || !common.length;
+      themes.innerHTML = common.map(([word,n])=>`<button class="btn" aria-pressed="${{word===technique}}" onclick="filterTechnique('${{word}}')">${{word}} · ${{n}}</button>`).join("");
+      document.getElementById("inspiration-sections").innerHTML = INSPIRATIONS.map(sec => {{
+        if (recipeGroup.value && recipeGroup.value!==sec.key) return "";
+        const items = (mode==="classic"?sec.classics:sec.dynamic).filter(it=>
+          (!technique || it.name.includes(technique)) &&
+          (mode!=="new" || it.first===LATEST_BATCH) &&
+          (!q || (/^[hsrc][0-9]+$/.test(q) ? it.code.toLowerCase()===q : it.name.toLowerCase().includes(q) ||
+            it.rows.some(v=>[v.cat,v.title,v.batchDate,v[sec.key],v.formula].join(" ").toLowerCase().includes(q)))));
+        if (!items.length) return "";
+        const limit = mode==="classic" ? items.length : limits[sec.key]||6;
+        return `<div class="insp-section">
+          <div class="insp-head"><h2>${{sec.title}} · ${{items.length}}</h2><span>${{mode==="classic"?"原版配方":"创意变体 · 按首次入库日期排序"}}</span></div>
+          <div class="insp-grid">${{items.slice(0,limit).map(it=>{{
+            const checked = selectedCodes.has(it.code);
+            const v=it.rows[0];
+            const sales=it.rows.reduce((n,r)=>n+r.sales,0);
+            return `<div class="insp-card ${{checked?"checked":""}}" onclick="toggleInspiration('${{it.code}}')">
+              <div class="insp-top"><div class="insp-name-wrap">
+                <button type="button" class="insp-check" aria-label="选择 ${{it.code}}" aria-pressed="${{checked}}">${{checked?"✓":""}}</button>
+                <span class="badge badge-code">${{it.code}}</span>
+                ${{it.first && it.first===LATEST_BATCH?'<span class="badge badge-code">新</span>':""}}
+              </div><span class="insp-stat">${{it.rows.length}} 条 · ${{sales.toLocaleString()}} 单</span></div>
+              <div class="insp-name">${{esc(it.name)}}</div>
+              <div class="insp-ex">${{esc(it.example)}}</div>
+              ${{it.tip?`<div class="insp-tip">${{esc(it.tip)}}</div>`:""}}
+              ${{v?`<div class="recipe-foot"><span>${{esc(v.cat)}} · ${{esc(v.batchDate)}}</span><button class="recipe-link" onclick="event.stopPropagation();recipeSource('${{it.code}}')">查看脚本 ↗</button></div>`:""}}
+            </div>`;
+          }}).join("")}}</div>
+          ${{items.length>limit?`<button class="btn recipe-more" onclick="expandRecipes('${{sec.key}}')">展开更多 · 还有 ${{items.length-limit}} 项</button>`:""}}
+        </div>`;
+      }}).join("") || '<div class="empty-state">没有匹配的配方，试试其他关键词或切换到全部类型。</div>';
     }}
-
     function renderPrefs() {{
       const prefers = PREFS.filter(p => p.type === "prefer");
       const avoids = PREFS.filter(p => p.type === "avoid");
@@ -2023,6 +2137,7 @@ def rebuild_dashboard(public=False) -> Path:
     renderInspirations();
     renderPrefs();
     function openScriptLibrary() {{
+      if (location.hash==='#inspirations') {{ document.querySelector('[data-tab="inspirations"]').click(); return; }}
       if (!location.hash.startsWith('#scripts')) return;
       document.querySelector('[data-tab="videos"]').click();
       const date = location.hash.split('/')[1];
