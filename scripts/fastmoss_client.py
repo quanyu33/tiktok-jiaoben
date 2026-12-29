@@ -2,6 +2,7 @@ import json
 import os
 import sys
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import requests
 from db import get_conn
@@ -37,6 +38,16 @@ def ensure_schema():
     cols = {r[1] for r in conn.execute("PRAGMA table_info(products)").fetchall()}
     if "last_video_sync_at" not in cols:
         conn.execute("ALTER TABLE products ADD COLUMN last_video_sync_at TEXT")
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS daily_product_ranks (
+            region TEXT, rank_date TEXT, category_id INTEGER, page_size INTEGER, products_json TEXT NOT NULL,
+            PRIMARY KEY(region, rank_date, category_id, page_size)
+        );
+        CREATE TABLE IF NOT EXISTS daily_video_sync (
+            region TEXT, rank_date TEXT, product_id TEXT, page_size INTEGER,
+            PRIMARY KEY(region, rank_date, product_id, page_size)
+        );
+    """)
     for name_zh, fm_id in CATEGORY_ID_MAP.items():
         conn.execute(
             "UPDATE categories SET fastmoss_id = ? WHERE name_zh = ?",
@@ -136,29 +147,16 @@ class FastMossClient:
         return []
 
 
-def _is_within_cooldown(last_sync_iso: str | None, now_dt: datetime, cooldown_days: int) -> bool:
-    if not last_sync_iso or cooldown_days <= 0:
-        return False
-    try:
-        dt = datetime.fromisoformat(last_sync_iso.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return (now_dt - dt) < timedelta(days=cooldown_days)
-    except Exception:
-        return False
-
-
 def sync_enabled_categories(
     date_str: str | None = None,
     region: str = "US",
     top_products: int = 10,
     videos_per_product: int = 5,
-    cooldown_days: int = 3,
 ) -> dict:
     """
     Sync all enabled categories via FastMoss Open API:
     1) Fetch daily top-selling products per enabled category (/product/v1/rank/topSelling).
-    2) For each product, skip /product/v1/videoList if synced within `cooldown_days` (default 3 days).
+    2) Refresh each product once per regional ranking date, including recurring products.
     3) Upsert products & videos into SQLite with deduplication, and append free /account/quota snapshot.
     """
     ensure_schema()
@@ -168,9 +166,12 @@ def sync_enabled_categories(
         date_str = (now_dt - timedelta(days=1)).strftime("%Y-%m-%d")
 
     client = FastMossClient()
-    conn = get_conn()
-    cur = conn.cursor()
+    with closing(get_conn()) as conn:
+        return _sync_daily(conn, client, date_str, region, top_products, videos_per_product, now)
 
+
+def _sync_daily(conn, client, date_str, region, top_products, videos_per_product, now):
+    cur = conn.cursor()
     enabled_cats = cur.execute(
         "SELECT fastmoss_id, name_zh FROM categories WHERE enabled = 1 AND fastmoss_id IS NOT NULL"
     ).fetchall()
@@ -178,7 +179,6 @@ def sync_enabled_categories(
     summary = {
         "date": date_str,
         "region": region,
-        "cooldown_days": cooldown_days,
         "api_calls": {"topSelling": 0, "videoList": 0},
         "categories": {},
     }
@@ -187,35 +187,31 @@ def sync_enabled_categories(
         cat_id = cat["fastmoss_id"]
         cat_name = cat["name_zh"]
 
-        already_ranked = cur.execute(
-            "SELECT COUNT(*) FROM products WHERE category_name = ? AND rank_date = ?",
-            (cat_name, date_str),
-        ).fetchone()[0]
-        if already_ranked >= top_products:
-            summary["categories"][cat_name] = {
-                "products": already_ranked,
-                "new_videos": 0,
-                "updated_videos": 0,
-                "skipped_cooldown_products": 0,
-                "skipped_already_synced_today": True,
-            }
-            continue
-
         cat_stats = {
             "products": 0,
             "new_videos": 0,
             "updated_videos": 0,
-            "skipped_cooldown_products": 0,
+            "skipped_synced_products": 0,
             "top_product_titles": [],
         }
 
-        products = client.get_top_selling_products(
-            category_id=cat_id,
-            date_str=date_str,
-            region=region,
-            pagesize=top_products,
-        )
-        summary["api_calls"]["topSelling"] += 1
+        rank_key = (region, date_str, cat_id, top_products)
+        cached = cur.execute(
+            "SELECT products_json FROM daily_product_ranks WHERE region=? AND rank_date=? AND category_id=? AND page_size=?",
+            rank_key,
+        ).fetchone()
+        if cached:
+            products = json.loads(cached[0])
+        else:
+            products = client.get_top_selling_products(
+                category_id=cat_id, date_str=date_str, region=region, pagesize=top_products
+            )
+            summary["api_calls"]["topSelling"] += 1
+            # An empty ranking may simply not have been published yet.
+            if products:
+                cur.execute("INSERT OR IGNORE INTO daily_product_ranks VALUES (?,?,?,?,?)",
+                            (*rank_key, json.dumps(products, ensure_ascii=False)))
+                conn.commit()
 
         for rank_idx, p in enumerate(products, start=1):
             pid = str(p.get("product_id", ""))
@@ -225,11 +221,17 @@ def sync_enabled_categories(
             daily_sold = int(p.get("units_sold") or p.get("period_units_sold") or 0)
             cat_stats["top_product_titles"].append(f"#{rank_idx} {title[:55]} (日销:{daily_sold})")
 
-            prev_row = cur.execute(
-                "SELECT last_video_sync_at FROM products WHERE product_id = ?", (pid,)
-            ).fetchone()
-            prev_video_sync = prev_row["last_video_sync_at"] if prev_row else None
+            video_key = (region, date_str, pid, videos_per_product)
+            if cur.execute(
+                "SELECT 1 FROM daily_video_sync WHERE region=? AND rank_date=? AND product_id=? AND page_size=?",
+                video_key,
+            ).fetchone():
+                cat_stats["products"] += 1
+                cat_stats["skipped_synced_products"] += 1
+                continue
 
+            videos = client.get_product_videos(product_id=pid, pagesize=videos_per_product)
+            summary["api_calls"]["videoList"] += 1
             cur.execute(
                 """
                 INSERT INTO products (
@@ -264,15 +266,6 @@ def sync_enabled_categories(
                 ),
             )
             cat_stats["products"] += 1
-
-            # 3-day cooldown check to conserve /product/v1/videoList quota
-            if _is_within_cooldown(prev_video_sync, now_dt, cooldown_days):
-                cat_stats["skipped_cooldown_products"] += 1
-                conn.commit()
-                continue
-
-            videos = client.get_product_videos(product_id=pid, pagesize=videos_per_product)
-            summary["api_calls"]["videoList"] += 1
 
             for v in videos:
                 vid = str(v.get("video_id", ""))
@@ -368,15 +361,16 @@ def sync_enabled_categories(
                 "UPDATE products SET last_video_sync_at = ? WHERE product_id = ?",
                 (now, pid),
             )
+            # Commit the success marker atomically with the video upserts.
+            cur.execute("INSERT OR IGNORE INTO daily_video_sync VALUES (?,?,?,?)", video_key)
             conn.commit()
 
         summary["categories"][cat_name] = cat_stats
 
-    conn.close()
     try:
         quota_data = client.get_quota()
         summary["remaining_quota"] = quota_data
-        est_vid_daily = max(summary["api_calls"]["videoList"], 40)
+        est_vid_daily = max(len(enabled_cats) * top_products, 1)
         summary["quota_alerts"] = evaluate_quota_alerts(
             quota_data,
             enabled_cat_count=max(len(enabled_cats), 7),
@@ -391,7 +385,7 @@ def sync_enabled_categories(
 def evaluate_quota_alerts(
     quota_data: dict,
     enabled_cat_count: int = 7,
-    est_daily_video_calls: int = 40,
+    est_daily_video_calls: int = 70,
     warn_days: int = 3,
 ) -> dict:
     """Compute estimated days remaining and emit alerts when <= warn_days (3 days) remain."""
@@ -434,11 +428,9 @@ if __name__ == "__main__":
         top_p = int(sys.argv[1]) if len(sys.argv) > 1 else 10
         vids_p = int(sys.argv[2]) if len(sys.argv) > 2 else 5
         date_arg = sys.argv[3] if len(sys.argv) > 3 else None
-        cd_days = int(sys.argv[4]) if len(sys.argv) > 4 else 3
         result = sync_enabled_categories(
             date_str=date_arg,
             top_products=top_p,
             videos_per_product=vids_p,
-            cooldown_days=cd_days,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))

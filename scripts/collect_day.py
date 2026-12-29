@@ -10,7 +10,7 @@ from rebuild_dashboard import rebuild_dashboard
 def run(batch):
     date.fromisoformat(batch)
     print(check_and_run_batch_archive())
-    summary=sync_enabled_categories(date_str=batch,top_products=10,videos_per_product=5,cooldown_days=3)
+    summary=sync_enabled_categories(date_str=batch,top_products=10,videos_per_product=5)
     print(summary['api_calls'])
     if not any(row['products'] for row in summary['categories'].values()):
         print('No rankings for',batch)
